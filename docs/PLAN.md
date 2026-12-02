@@ -61,7 +61,10 @@ Phase 0 is done and pushed; Phase 1 starts with step 1.1. Keep a copy of this pl
 | 0.2 Project skeleton, models.py, provider check | Done; 9 tests pass | b3321c6 |
 | LangSmith APAC endpoint fix | Done | 71cc166 |
 | Move to Phase 1 | Done | 1289a9e |
-| 1.1 Session setup and company research | Next | — |
+| 1.1 Session setup and company research | Done; split cache (company / company + role); company check | 23e55ce |
+| 1.1b Source quality: official site, labels (official / reputable / corroborated / unverified), stats and news rules | Done; 93 tests pass | d62461f |
+| 1.1c Reliability: wrong-company guard, JSON mode, token pacer, short-wait retry, circuit breaker, Nemotron replaces Gemma | Done; 142 tests pass; all calls under 2,500 input tokens | b7926aa |
+| 1.2 Question bank and round planner | Next | — |
 
 **Current setup**
 

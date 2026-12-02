@@ -1,8 +1,13 @@
 """Command line entry point.
 
-Step 1.1 has one command:
     uv run python -m app.cli research --name "Priya" --company "Razorpay" \
         --role "Product Manager" --round product_sense --seniority PM --resume C:\\path\\cv.pdf
+
+    uv run python -m app.cli plan --name "Priya" --company "Razorpay" \
+        --role "Product Manager" --round product_sense --seniority PM --minutes 30
+
+research prints the company brief. plan prints the brief status and the
+round plan, the same plan the interview (step 1.3) will show before it starts.
 """
 
 from __future__ import annotations
@@ -13,7 +18,8 @@ import sys
 
 from pydantic import ValidationError
 
-from app.research.brief import build_brief, format_brief
+from app.planning.planner import format_plan, plan_round
+from app.research.brief import CompanyBrief, build_brief, format_brief
 from app.session.setup import RoundType, SessionSetup
 from app.settings import load_settings
 
@@ -31,9 +37,9 @@ def _print_setup(setup: SessionSetup) -> None:
         print(f"  Warning:    {setup.resume_warning}")
 
 
-def cmd_research(args: argparse.Namespace) -> int:
+def _setup_from(args: argparse.Namespace) -> SessionSetup | None:
     try:
-        setup = SessionSetup.from_inputs(
+        return SessionSetup.from_inputs(
             candidate_name=args.name,
             resume=args.resume,
             target_role=args.role,
@@ -47,22 +53,61 @@ def cmd_research(args: argparse.Namespace) -> int:
         for err in exc.errors():
             field = ".".join(str(p) for p in err["loc"])
             print(f"  {field}: {err['msg']}")
-        return 2
+        return None
 
-    _print_setup(setup)
-    print()
+
+def _research(setup: SessionSetup, args: argparse.Namespace) -> CompanyBrief:
     print("Researching..." if args.refresh else "Researching (using the cache where possible)...")
     brief = build_brief(setup.company, setup.target_role, refresh=args.refresh, official_site=args.official_site)
-
     parts = {"Company facts": brief.company_part, "Role facts": brief.role_part}
     for label, part in parts.items():
         where = "cache" if part.from_cache else f"{part.searches} search(es)"
         by = f", written by {part.written_by}" if part.written_by else ""
         print(f"  {label}: {part.status} from {where}{by}")
     print(f"  Searches used this run: {brief.searches_used} of 5")
+    return brief
+
+
+def cmd_research(args: argparse.Namespace) -> int:
+    setup = _setup_from(args)
+    if setup is None:
+        return 2
+    _print_setup(setup)
+    print()
+    brief = _research(setup, args)
     print()
     print(format_brief(brief))
     return 0
+
+
+def cmd_plan(args: argparse.Namespace) -> int:
+    setup = _setup_from(args)
+    if setup is None:
+        return 2
+    _print_setup(setup)
+    print()
+    brief = _research(setup, args)
+    trusted = sum(1 for f in brief.facts if f.source_label != "unverified")
+    print(f"  Brief facts: {trusted} usable in questions, {len(brief.facts) - trusted} background only")
+    print()
+    print("Planning the round...")
+    plan = plan_round(setup, brief)
+    print()
+    print(format_plan(plan))
+    return 0
+
+
+def _add_setup_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--name", required=True, help="Candidate name")
+    p.add_argument("--company", required=True)
+    p.add_argument("--role", required=True, help="Target role, like 'Product Manager'")
+    p.add_argument("--round", required=True, help=", ".join(t.value for t in RoundType))
+    p.add_argument("--seniority", required=True, help="Like 'PM' or 'Lead PM'")
+    p.add_argument("--resume", default=None, help="Resume text, or a path to a .pdf, .txt or .md file")
+    p.add_argument("--minutes", type=int, default=30, help="Interview length (default 30)")
+    p.add_argument("--refresh", action="store_true", help="Ignore the cache and search again")
+    p.add_argument("--official-site", default=None, metavar="DOMAIN",
+                   help="The company's own website, like razorpay.com. Overrides auto-detection.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -84,17 +129,12 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     r = sub.add_parser("research", help="Set up a session and print the company brief")
-    r.add_argument("--name", required=True, help="Candidate name")
-    r.add_argument("--company", required=True)
-    r.add_argument("--role", required=True, help="Target role, like 'Product Manager'")
-    r.add_argument("--round", required=True, help=", ".join(t.value for t in RoundType))
-    r.add_argument("--seniority", required=True, help="Like 'PM' or 'Lead PM'")
-    r.add_argument("--resume", default=None, help="Resume text, or a path to a .pdf, .txt or .md file")
-    r.add_argument("--minutes", type=int, default=30, help="Interview length (default 30)")
-    r.add_argument("--refresh", action="store_true", help="Ignore the cache and search again")
-    r.add_argument("--official-site", default=None, metavar="DOMAIN",
-                   help="The company's own website, like razorpay.com. Overrides auto-detection.")
+    _add_setup_args(r)
     r.set_defaults(func=cmd_research)
+
+    p = sub.add_parser("plan", help="Set up a session, research the company and print the round plan")
+    _add_setup_args(p)
+    p.set_defaults(func=cmd_plan)
 
     args = parser.parse_args(argv)
     return args.func(args)
