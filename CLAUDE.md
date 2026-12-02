@@ -6,6 +6,8 @@ A mock interviewer agent. It interviews a candidate (text first, voice later), a
 
 ## Current phase: 1
 
+The full plan is in docs/PLAN.md. Read it for context; build only the current step.
+
 ## Phase plan
 
 0. Setup: skeleton, providers with fallbacks, LangSmith tracing, health check
