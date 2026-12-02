@@ -154,7 +154,8 @@ def test_site_missed_by_first_search_is_found_later_for_labels(tmp_path):
     searcher = LateSite()
     reply = {"results_about": "Acme", "facts": [fact("what_it_does", "Acme makes payment APIs.", ABOUT)]}
     brief = run(tmp_path, searcher, FakeChat(reply, ROLE_REPLY))
-    assert not any(c["include_domains"] for c in searcher.calls)  # was not sure after search 1
+    assert searcher.calls[1]["include_domains"] is None  # was not sure after search 1
+    assert any(c["include_domains"] == ["acme.com"] for c in searcher.calls)  # searched once found
     assert brief.company_part.official_site == "acme.com"
     assert by_text(brief)["Acme makes payment APIs."].source_label == "official"
 
@@ -172,6 +173,47 @@ def test_site_found_only_in_the_role_search(tmp_path):
     brief = run(tmp_path, RoleOnly(), FakeChat({"results_about": "Acme", "facts": []}, role_reply))
     assert by_text(brief)["Acme hires PMs for payouts."].source_label == "official"
     assert "Official site: acme.com" in format_brief(brief)
+
+
+def test_site_found_in_role_search_gets_the_official_search(tmp_path):
+    careers = "https://acme.com/careers/pm"
+
+    class RoleOnly(FakeSearcher):
+        def search(self, query, *, news=False, include_domains=None):
+            self.general = ([{"title": "Acme PM job", "url": careers, "content": "PM job"}]
+                            if "hiring" in query else [{"title": "Acme", "url": PROFILE, "content": "x"}])
+            return super().search(query, news=news, include_domains=include_domains)
+
+    searcher = RoleOnly()
+    reply = {"results_about": "Acme", "facts": [fact("what_it_does", "Acme launched Payouts.", BLOG)]}
+    brief = run(tmp_path, searcher, FakeChat(reply, ROLE_REPLY))
+    assert len(searcher.calls) == MAX_SEARCHES
+    assert searcher.calls[-1]["include_domains"] == ["acme.com"]  # the held slot, used last
+    assert not any(c["query"] == '"Acme" company' for c in searcher.calls)
+    assert by_text(brief)["Acme launched Payouts."].source_label == "official"
+
+
+def test_site_found_after_company_searches_uses_the_held_slot_before_role(tmp_path):
+    general = [{"title": "Acme profile", "url": PROFILE, "content": "x"}]
+    products = general + [{"title": "About Acme", "url": ABOUT, "content": "Acme makes payment APIs."}]
+
+    class LateSite(FakeSearcher):
+        def search(self, query, *, news=False, include_domains=None):
+            self.general = products if "products" in query else general
+            return super().search(query, news=news, include_domains=include_domains)
+
+    searcher = LateSite()
+    run(tmp_path, searcher, FakeChat(COMPANY_REPLY, ROLE_REPLY))
+    queries = [c["query"] for c in searcher.calls]
+    assert searcher.calls[3]["include_domains"] == ["acme.com"]
+    assert "hiring" in queries[4]
+
+
+def test_no_site_anywhere_spends_the_held_slot_on_a_broad_search(tmp_path):
+    searcher = FakeSearcher(general=[{"title": "Acme", "url": PROFILE, "content": "x"}])
+    run(tmp_path, searcher, FakeChat({"results_about": "Acme", "facts": []}, {"facts": []}))
+    assert searcher.calls[-1]["query"] == '"Acme" company'
+    assert len(searcher.calls) == MAX_SEARCHES
 
 
 def test_http_and_https_copies_are_one_source(tmp_path):
@@ -252,6 +294,19 @@ def test_made_up_url_is_removed_but_real_ones_stay(tmp_path):
     reply = with_facts(fact("products", "Acme Payouts exists.", PRODUCTS, "https://made-up.example/x"))
     brief = run(tmp_path, FakeSearcher(), FakeChat(reply, ROLE_REPLY))
     assert by_text(brief)["Acme Payouts exists."].source_urls == [PRODUCTS]
+
+
+def test_unknown_section_is_moved_not_dropped(tmp_path):
+    reply = with_facts(fact("official", "Acme launched Payouts.", BLOG))
+    brief = run(tmp_path, FakeSearcher(), FakeChat(reply, ROLE_REPLY))
+    assert by_text(brief)["Acme launched Payouts."].section == "what_it_does"
+    assert "Dropped" not in brief.company_part.note
+
+
+def test_official_results_use_a_real_section_name(tmp_path):
+    chat = FakeChat(COMPANY_REPLY, ROLE_REPLY)
+    run(tmp_path, FakeSearcher(), chat)
+    assert "| official\n" not in chat.prompts[0]
 
 
 def test_single_source_url_field_is_accepted(tmp_path):

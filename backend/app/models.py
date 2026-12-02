@@ -68,6 +68,10 @@ class Choice:
 # ---------------------------------------------------------------------------
 GEMINI_FLASH = "gemini-3.8-flash"
 GROQ_GPT_OSS = "openai/gpt-oss-120b"
+# Picked 2026-12-02 for the planner: fast, no reasoning tokens, JSON mode works.
+# Groq limits are per model, so it has its own budget and does not use up
+# the interviewer's gpt-oss-120b tokens.
+GROQ_FAST = "qwen/qwen3.8-27b"
 # Picked 2026-12-02: the only free model that answered in JSON mode. Gemma free
 # was rate limited, ERNIE 429, Flint timed out.
 OPENROUTER_GENERAL = "nvidia/nemotron-3.5-super-vl:free"
@@ -84,8 +88,8 @@ CHAT_ROLES: dict[str, list[Choice]] = {
     ],
     "planner": [
         Choice("gemini", GEMINI_FLASH),
+        Choice("groq", GROQ_FAST),
         Choice("openrouter", OPENROUTER_GENERAL),
-        Choice("groq", GROQ_GPT_OSS),
         Choice("ollama", OLLAMA_CHAT),
     ],
     "grader": [
@@ -111,6 +115,8 @@ MODEL_SETTINGS: dict[str, dict[str, Any]] = {
     # Free tier: 8,000 tokens per minute. Low reasoning keeps hidden
     # "thinking" tokens small so the answer is not cut off.
     f"groq:{GROQ_GPT_OSS}": {"tokens_per_minute": 8000, "reasoning_effort": "low"},
+    # Free tier: 8,000 tokens per minute (read from Groq's rate-limit headers, 2026-12-02).
+    f"groq:{GROQ_FAST}": {"tokens_per_minute": 8000},
     # On 2026-12-02 it spent all 4,096 output tokens thinking and returned nothing.
     f"openrouter:{OPENROUTER_GENERAL}": {"reasoning_effort": "low"},
 }

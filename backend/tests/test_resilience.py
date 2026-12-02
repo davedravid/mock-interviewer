@@ -257,6 +257,18 @@ def test_default_pacer_knows_the_groq_limit():
     assert TokenPacer().limits["groq:openai/gpt-oss-120b"] == 8000
 
 
+def test_planner_uses_its_own_groq_model_with_its_own_budget():
+    from app import models
+    planner = models.CHAT_ROLES["planner"]
+    assert [c.provider for c in planner] == ["gemini", "groq", "openrouter", "ollama"]
+    groq = planner[1]
+    assert groq.model != models.GROQ_GPT_OSS  # does not eat the interviewer's budget
+    assert TokenPacer().limits[groq.label()] == 8000
+    pacer = TokenPacer()
+    pacer.record(f"groq:{models.GROQ_GPT_OSS}", 8000, 0)
+    assert pacer.wait_needed(groq.label(), 2000, 1) == 0
+
+
 # --- JSON mode reaches each provider ------------------------------------------
 
 

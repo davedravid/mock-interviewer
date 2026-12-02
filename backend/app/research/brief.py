@@ -327,14 +327,18 @@ def _clean_facts(draft: _Draft, results: list[SearchResult], sections: tuple[str
             real_url = real.get(_norm_url(u))
             if real_url and real_url not in urls:
                 urls.append(real_url)
-        if not urls or f.section not in sections or not f.text.strip():
+        if not urls:
             dropped.invented += 1
             continue
-        if per_section.get(f.section, 0) >= MAX_FACTS_PER_SECTION:
+        if not f.text.strip():
             continue
-        fact = _apply_rules(f.section, f.text.strip(), urls, official_site, dropped)
+        # A made-up section name (say "official") is not a made-up fact.
+        section = f.section if f.section in sections else sections[0]
+        if per_section.get(section, 0) >= MAX_FACTS_PER_SECTION:
+            continue
+        fact = _apply_rules(section, f.text.strip(), urls, official_site, dropped)
         if fact:
-            per_section[f.section] = per_section.get(f.section, 0) + 1
+            per_section[section] = per_section.get(section, 0) + 1
             kept.append(fact)
     return kept, dropped
 
@@ -413,41 +417,74 @@ def _cacheable(part: BriefPart, run: SearchRun) -> bool:
     return run.clean and part.status not in ("unsummarised", "wrong_company")
 
 
-@traceable(name="research_company_facts")
-def _research_company(company: str, searcher: Searcher, budget: SearchBudget, chat_factory, now,
-                      manual: OfficialSite | None = None) -> tuple[BriefPart, SearchRun]:
+def _detect(company: str, run: SearchRun) -> OfficialSite:
+    return detect_official_site(company, [(r.url, r.title) for r in run.results])
+
+
+@dataclass
+class _CompanySearch:
+    run: SearchRun
+    site: OfficialSite
+    official_done: bool = False  # the official-site search has run
+
+
+def _official_search(company: str, searcher: Searcher, budget: SearchBudget, found: _CompanySearch) -> None:
+    # The topic must be a real section name: the model sees it and may copy it.
+    run_search(searcher, f"{company} about products news", found.run, budget, topic="what_it_does",
+               include_domains=[found.site.domain])
+    found.official_done = True
+
+
+@traceable(name="search_company")
+def _search_company(company: str, searcher: Searcher, budget: SearchBudget, now,
+                    manual: OfficialSite | None) -> _CompanySearch:
+    """Searches 1 to 4 for the company part. May leave one slot for later.
+
+    If the site is known after search 1 (or you set it), search 2 is the
+    official-site search. If not, that slot is held back until the role
+    search has run, since the site often shows up in later results.
+    """
     run = SearchRun()
     run_search(searcher, f"What does {company} do? Company overview", run, budget, topic="what_it_does")
-
-    # Use the site you set, or work it out from the first results. If known,
-    # search it directly. If not, spend that slot on a broader search instead.
-    site = manual or detect_official_site(company, [(r.url, r.title) for r in run.results])
-    if site.domain:
-        run_search(searcher, f"{company} about products news", run, budget, topic="official",
-                   include_domains=[site.domain])
-    else:
-        run_search(searcher, f'"{company}" company', run, budget, topic="what_it_does")
-
+    found = _CompanySearch(run=run, site=manual or _detect(company, run))
+    if found.site.domain:
+        _official_search(company, searcher, budget, found)
     run_search(searcher, f"{company} main products and services", run, budget, topic="products")
     run_search(searcher, f"{company} company news", run, budget, topic="recent_news", news=True, now=now)
+    if not found.site.domain:
+        found.site = _detect(company, run)
+        if found.site.domain:  # found late, the held slot is still free
+            _official_search(company, searcher, budget, found)
+    return found
 
-    # The first search may have missed the site. Look again across everything
-    # we found, for labelling only (no extra search).
-    if not site.domain:
-        site = detect_official_site(company, [(r.url, r.title) for r in run.results])
+
+def _use_held_slot(company: str, searcher: Searcher, budget: SearchBudget, found: _CompanySearch,
+                   site: OfficialSite) -> None:
+    """Spend the slot held back in _search_company, if it is still free.
+
+    Site now known (say from the role search): search the official site.
+    Still unknown: a broader search, and look for the site once more.
+    """
+    if found.official_done or budget.left <= 0:
+        return
+    if site.domain:
+        found.site = site
+        _official_search(company, searcher, budget, found)
+    else:
+        run_search(searcher, f'"{company}" company', found.run, budget, topic="what_it_does")
+        found.site = _detect(company, found.run)
+
+
+@traceable(name="research_company_facts")
+def _write_company(company: str, found: _CompanySearch, chat_factory) -> BriefPart:
     system = COMPANY_PROMPT.format(company=company, max_facts=MAX_FACTS_PER_SECTION)
-    return _write_part(run, chat_factory, system, COMPANY_SECTIONS, company, site), run
+    return _write_part(found.run, chat_factory, system, COMPANY_SECTIONS, company, found.site)
 
 
 @traceable(name="research_role_facts")
-def _research_role(company: str, role: str, searcher: Searcher, budget: SearchBudget, chat_factory,
-                   site: OfficialSite) -> tuple[BriefPart, SearchRun]:
-    run = SearchRun()
-    run_search(searcher, f"{company} {role} product team priorities and hiring", run, budget, topic="role_relevant")
-    if not site.domain:  # company research was not sure; the role results may show it
-        site = detect_official_site(company, [(r.url, r.title) for r in run.results])
+def _write_role(company: str, role: str, run: SearchRun, chat_factory, site: OfficialSite) -> BriefPart:
     system = ROLE_PROMPT.format(company=company, role=role, max_facts=MAX_FACTS_PER_SECTION)
-    return _write_part(run, chat_factory, system, ROLE_SECTIONS, company, site), run
+    return _write_part(run, chat_factory, system, ROLE_SECTIONS, company, site)
 
 
 def _default_chat_factory():
@@ -494,18 +531,37 @@ def build_brief(
             searcher_holder.append(searcher or default_searcher())
         return searcher_holder[0]
 
+    # 1. Search (no model calls yet). Company searches first, then the role
+    #    search, then the slot held back for the official site.
     company_part = None if refresh else _from_cache(cache, "company", company, None, now, manual)
+    found = None
     if company_part is None:
-        company_part, run = _research_company(company, get_searcher(), budget, chat_factory, now, manual)
-        if _cacheable(company_part, run):
-            cache.put("company", company, company_part.model_dump(), now=now)
+        found = _search_company(company, get_searcher(), budget, now, manual)
+        site = found.site
+    else:
+        site = manual or OfficialSite(domain=company_part.official_site, how=company_part.official_site_how)
 
-    # Role facts are labelled with the same official site as the company facts.
-    site = manual or OfficialSite(domain=company_part.official_site, how=company_part.official_site_how)
     role_part = None if refresh else _from_cache(cache, "role", company, role, now, manual)
+    role_run = None
     if role_part is None:
-        role_part, run = _research_role(company, role, get_searcher(), budget, chat_factory, site)
-        if _cacheable(role_part, run):
+        role_run = SearchRun()
+        run_search(get_searcher(), f"{company} {role} product team priorities and hiring", role_run, budget,
+                   topic="role_relevant")
+        if not site.domain:  # the role results may show the site
+            site = _detect(company, role_run)
+
+    if found is not None:
+        _use_held_slot(company, get_searcher(), budget, found, site)
+        site = found.site if found.site.domain else site
+
+    # 2. Write each part. Both are labelled with the same official site.
+    if found is not None:
+        company_part = _write_company(company, found, chat_factory)
+        if _cacheable(company_part, found.run):
+            cache.put("company", company, company_part.model_dump(), now=now)
+    if role_run is not None:
+        role_part = _write_role(company, role, role_run, chat_factory, site)
+        if _cacheable(role_part, role_run):
             cache.put("role", company, role_part.model_dump(), role=role, now=now)
 
     return CompanyBrief(company=company, role=role, company_part=company_part, role_part=role_part)
