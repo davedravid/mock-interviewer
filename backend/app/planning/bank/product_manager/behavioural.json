@@ -1,0 +1,428 @@
+{
+  "questions": [
+    {
+      "id": "bh-01",
+      "text": "Tell me about a time you had to make a product decision without enough data.",
+      "strong_answer": [
+        "Describes a real situation with clear stakes",
+        "Explains what they did to reduce the risk, like small tests or expert input",
+        "Makes their own part in the decision clear",
+        "Shares the result and what they would do differently"
+      ],
+      "follow_ups": [
+        "What data did you wish you had?",
+        "How did you explain the decision to your team?",
+        "Looking back, was it the right call?"
+      ]
+    },
+    {
+      "id": "bh-02",
+      "text": "Describe a time you disagreed with an engineer or a designer about what to build. How did it end?",
+      "strong_answer": [
+        "Explains both points of view fairly",
+        "Shows how they used evidence or user input to settle it",
+        "Keeps the working relationship strong",
+        "Shares the outcome, including if they turned out to be wrong"
+      ],
+      "follow_ups": [
+        "What did you learn from their side?",
+        "What would you do if they still disagreed?"
+      ]
+    },
+    {
+      "id": "bh-03",
+      "text": "Tell me about a launch that did not go the way you planned. What did you do next?",
+      "strong_answer": [
+        "Is honest about what went wrong and their own part in it",
+        "Describes how they responded in the first hours or days",
+        "Explains how they communicated with users and stakeholders",
+        "Names a change they made so it would not happen again"
+      ],
+      "follow_ups": [
+        "How did you find out something was wrong?",
+        "What did you change in how you plan launches?",
+        "Who did you have to update, and how did that go?"
+      ]
+    },
+    {
+      "id": "bh-04",
+      "text": "Tell me about a time you had to say no to a senior stakeholder.",
+      "strong_answer": [
+        "Explains the request and why saying no was right",
+        "Shows how they said no with reasons, not just a refusal",
+        "Offers an alternative or a later path",
+        "Shares how the relationship held up afterwards"
+      ],
+      "follow_ups": [
+        "What would have happened if you had said yes?",
+        "How did they react at first?"
+      ]
+    },
+    {
+      "id": "bh-05",
+      "text": "Describe a time you changed your mind about something important at work because of new information.",
+      "strong_answer": [
+        "Describes the original view and why they held it",
+        "Explains what new information came in",
+        "Shows they acted on the change quickly",
+        "Reflects on how they make decisions now"
+      ],
+      "follow_ups": [
+        "How did you tell the people who had agreed with your first view?",
+        "What made the new information convincing?"
+      ]
+    },
+    {
+      "id": "bh-06",
+      "text": "Tell me about the project you are most proud of. What was your own part in it?",
+      "strong_answer": [
+        "Picks a project with real impact and explains why it mattered",
+        "Separates what they did personally from what the team did",
+        "Gives concrete results, with numbers where possible",
+        "Mentions a hard moment and how they handled it"
+      ],
+      "follow_ups": [
+        "What would the project have looked like without you?",
+        "What was the hardest decision you made on it?",
+        "How did you measure the result?"
+      ]
+    },
+    {
+      "id": "bh-07",
+      "text": "Tell me about a time you had to get a team to move fast without cutting corners on quality.",
+      "strong_answer": [
+        "Explains why speed mattered in that situation",
+        "Shows how they cut scope instead of cutting quality",
+        "Describes how they kept the team aligned and unblocked",
+        "Shares the outcome and any quality issues that came up"
+      ],
+      "follow_ups": [
+        "What did you decide not to build?",
+        "How did the team feel about the pace?"
+      ]
+    },
+    {
+      "id": "bh-08",
+      "text": "Describe a time you got critical feedback. What did you change afterwards?",
+      "strong_answer": [
+        "Shares real feedback, not a disguised strength",
+        "Shows they listened instead of defending themselves",
+        "Describes a specific change in behaviour",
+        "Gives evidence that the change stuck"
+      ],
+      "follow_ups": [
+        "How did you feel when you first heard it?",
+        "Did you ask for feedback again later?",
+        "What feedback have you not acted on yet?"
+      ]
+    },
+    {
+      "id": "bh-09",
+      "text": "Tell me about a time you failed.",
+      "strong_answer": [
+        "Shares a real failure with real consequences",
+        "Owns their part without blaming others",
+        "Explains what they learned",
+        "Shows how they applied the lesson later"
+      ],
+      "follow_ups": [
+        "What would you do differently today?",
+        "How did others react?"
+      ]
+    },
+    {
+      "id": "bh-10",
+      "text": "Tell me about a time you had to influence someone without having authority over them.",
+      "strong_answer": [
+        "Describes who they needed to influence and why it was hard",
+        "Explains how they understood the other person's goals",
+        "Shows the approach they used, like data, a pilot or shared goals",
+        "Shares the result"
+      ],
+      "follow_ups": [
+        "What would you have done if they still said no?",
+        "What did you learn about that person?"
+      ]
+    },
+    {
+      "id": "bh-11",
+      "text": "Describe a time you had several important priorities at once. How did you decide what came first?",
+      "strong_answer": [
+        "Describes the competing priorities clearly",
+        "Explains the reasoning used to choose",
+        "Shows how they communicated the trade-off",
+        "Shares the outcome"
+      ],
+      "follow_ups": [
+        "Who was unhappy with your choice?",
+        "Would you choose the same way again?"
+      ]
+    },
+    {
+      "id": "bh-12",
+      "text": "Tell me about a time you used data to change someone's mind.",
+      "strong_answer": [
+        "Explains the original view and why it mattered",
+        "Describes the data and how they got it",
+        "Shows how they presented it so it landed",
+        "Shares what changed as a result"
+      ],
+      "follow_ups": [
+        "What if the data had supported their view?",
+        "What was weak about your data?"
+      ]
+    },
+    {
+      "id": "bh-13",
+      "text": "Tell me about a difficult stakeholder you worked with. How did you handle it?",
+      "strong_answer": [
+        "Describes the situation without just blaming the stakeholder",
+        "Shows effort to understand their concerns",
+        "Explains the actions taken to build a working relationship",
+        "Shares the result"
+      ],
+      "follow_ups": [
+        "What did you learn about yourself?",
+        "What would you do if it had not improved?"
+      ]
+    },
+    {
+      "id": "bh-14",
+      "text": "Describe a time you took ownership of a problem that was not officially yours.",
+      "strong_answer": [
+        "Explains why the problem mattered and why nobody owned it",
+        "Shows the action they took",
+        "Describes how they handled other teams involved",
+        "Shares the result"
+      ],
+      "follow_ups": [
+        "Did anyone push back?",
+        "How did you make sure it stayed fixed?"
+      ]
+    },
+    {
+      "id": "bh-15",
+      "text": "Tell me about a mistake you made that affected users.",
+      "strong_answer": [
+        "Owns the mistake clearly",
+        "Describes how they found out and how fast they acted",
+        "Explains how users were informed and helped",
+        "Names what changed afterwards"
+      ],
+      "follow_ups": [
+        "How did you tell your manager?",
+        "What process did you change?"
+      ]
+    },
+    {
+      "id": "bh-16",
+      "text": "Tell me about a time you simplified something complex for your team or users.",
+      "strong_answer": [
+        "Explains what was complex and why it was a problem",
+        "Describes how they simplified it",
+        "Shows what got better because of it",
+        "Mentions what they chose to leave out"
+      ],
+      "follow_ups": [
+        "Who disagreed with the simpler version?",
+        "How did you know it was simple enough?"
+      ]
+    },
+    {
+      "id": "bh-17",
+      "text": "Describe a time you had to deliver bad news to your team or to leadership.",
+      "strong_answer": [
+        "Explains the bad news and why it had to be shared",
+        "Shows they shared it early and honestly",
+        "Came with options or a plan, not only the problem",
+        "Shares how people reacted and what happened next"
+      ],
+      "follow_ups": [
+        "What would you do differently in how you told them?",
+        "How did you keep trust afterwards?"
+      ]
+    },
+    {
+      "id": "bh-18",
+      "text": "Tell me about a time you helped someone on your team grow.",
+      "strong_answer": [
+        "Describes the person and the skill they needed",
+        "Explains what they did to help",
+        "Shows the result for that person",
+        "Reflects on what they learned as a mentor"
+      ],
+      "follow_ups": [
+        "What did not work?",
+        "How do you balance helping others with your own work?"
+      ]
+    },
+    {
+      "id": "bh-19",
+      "text": "Tell me about a time you worked closely with a team in another time zone or culture.",
+      "strong_answer": [
+        "Describes the challenge clearly",
+        "Shows how they adapted communication and ways of working",
+        "Explains how they built trust",
+        "Shares the outcome"
+      ],
+      "follow_ups": [
+        "What misunderstanding happened, and how did you fix it?",
+        "What would you set up from day one next time?"
+      ]
+    },
+    {
+      "id": "bh-20",
+      "text": "Describe a time you had to learn something new very quickly to do your job.",
+      "strong_answer": [
+        "Explains what they had to learn and why it was urgent",
+        "Describes how they learned it efficiently",
+        "Shows how they applied it",
+        "Shares the result"
+      ],
+      "follow_ups": [
+        "What was the hardest part to learn?",
+        "How do you know you learned it well enough?"
+      ]
+    },
+    {
+      "id": "bh-21",
+      "text": "Tell me about a decision you made that was unpopular.",
+      "strong_answer": [
+        "Explains the decision and why it was right at the time",
+        "Shows they listened to the people who disagreed",
+        "Describes how they explained and carried out the decision",
+        "Shares how it turned out"
+      ],
+      "follow_ups": [
+        "Would you make the same call today?",
+        "How did you handle the people who were upset?"
+      ]
+    },
+    {
+      "id": "bh-22",
+      "text": "Tell me about a time you had to work with very little direction.",
+      "strong_answer": [
+        "Describes the unclear situation",
+        "Shows how they created clarity, like setting goals or asking the right people",
+        "Explains the progress they made",
+        "Shares the result"
+      ],
+      "follow_ups": [
+        "How did you know you were on the right track?",
+        "When did you ask for help?"
+      ]
+    },
+    {
+      "id": "bh-23",
+      "text": "Describe a time you had to balance what customers wanted with what the business needed.",
+      "strong_answer": [
+        "Explains both sides of the tension clearly",
+        "Shows how they looked for an option that served both",
+        "Describes the final decision and its trade-off",
+        "Shares the outcome for customers and the business"
+      ],
+      "follow_ups": [
+        "Who lost out in the end?",
+        "What data helped you decide?"
+      ]
+    },
+    {
+      "id": "bh-24",
+      "text": "Tell me about a conflict inside your team and how you handled it.",
+      "strong_answer": [
+        "Describes the conflict fairly",
+        "Shows how they got to the root of it",
+        "Explains what they did to resolve it",
+        "Shares how the team worked afterwards"
+      ],
+      "follow_ups": [
+        "What did you do that made it worse at first?",
+        "How do you prevent conflicts like that now?"
+      ]
+    },
+    {
+      "id": "bh-25",
+      "text": "Tell me about a time you stopped a feature or project.",
+      "strong_answer": [
+        "Explains why stopping was the right call",
+        "Shows how they made the decision, with data or signals",
+        "Describes how they told the team and stakeholders",
+        "Shares what happened to the people and resources afterwards"
+      ],
+      "follow_ups": [
+        "What signals told you to stop?",
+        "How did the team take it?"
+      ]
+    },
+    {
+      "id": "bh-26",
+      "text": "Describe a time you had to rebuild trust with someone at work.",
+      "strong_answer": [
+        "Explains how trust was lost, including their own part",
+        "Describes concrete actions to rebuild it",
+        "Shows patience and consistency over time",
+        "Shares where the relationship ended up"
+      ],
+      "follow_ups": [
+        "How did you know trust was back?",
+        "What did you change in yourself?"
+      ]
+    },
+    {
+      "id": "bh-27",
+      "text": "Tell me about a time you went beyond your role to help a customer.",
+      "strong_answer": [
+        "Describes the customer's problem and why it mattered",
+        "Explains what they did beyond their normal role",
+        "Shows the result for the customer",
+        "Reflects on whether it should become a process"
+      ],
+      "follow_ups": [
+        "Was it the right use of your time?",
+        "Did it change anything in the product?"
+      ]
+    },
+    {
+      "id": "bh-28",
+      "text": "Tell me about a time you pushed back on a deadline.",
+      "strong_answer": [
+        "Explains why the deadline was a problem",
+        "Shows they came with facts and options",
+        "Describes the conversation and the decision",
+        "Shares the outcome"
+      ],
+      "follow_ups": [
+        "What did you offer instead?",
+        "What would have happened if you had not pushed back?"
+      ]
+    },
+    {
+      "id": "bh-29",
+      "text": "What is your biggest professional achievement in the last two years?",
+      "strong_answer": [
+        "Picks an achievement with clear impact",
+        "Separates their own work from the team's",
+        "Gives numbers or concrete results",
+        "Explains why it matters to them"
+      ],
+      "follow_ups": [
+        "What made it hard?",
+        "What would you do even better now?"
+      ]
+    },
+    {
+      "id": "bh-30",
+      "text": "Tell me about a time a project was going off track. How did you notice, and what did you do?",
+      "strong_answer": [
+        "Explains the early signs they noticed",
+        "Shows how quickly they acted",
+        "Describes how they got the project back on track or reset expectations",
+        "Shares the result and what they changed in how they track projects"
+      ],
+      "follow_ups": [
+        "Could you have noticed earlier?",
+        "Who did you involve first?"
+      ]
+    }
+  ]
+}

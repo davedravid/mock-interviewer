@@ -1,0 +1,428 @@
+{
+  "questions": [
+    {
+      "id": "st-01",
+      "text": "Should a payments company build its own lending product or partner with lenders? How would you decide?",
+      "strong_answer": [
+        "Lays out what each path needs, such as capital, licences and risk skills",
+        "Connects the choice to the company's strengths and data",
+        "Considers speed to market and control over the customer experience",
+        "Makes a recommendation with conditions that would change it"
+      ],
+      "follow_ups": [
+        "What would make you switch from partnering to building later?",
+        "What is the biggest risk in your recommendation?"
+      ]
+    },
+    {
+      "id": "st-02",
+      "text": "A competitor just launched a free version of your main paid product. What do you do in the next 90 days?",
+      "strong_answer": [
+        "Does not panic, and first learns who switches and why",
+        "Separates customers who care about price from those who care about value",
+        "Considers options like a free tier, more value or a focus on a segment",
+        "Sets out a clear plan with checkpoints"
+      ],
+      "follow_ups": [
+        "Which customers would you be willing to lose?",
+        "How would you know your response is working?",
+        "What if the competitor is losing money on purpose?"
+      ]
+    },
+    {
+      "id": "st-03",
+      "text": "Your company is strong in one city or region. How would you decide which market to enter next?",
+      "strong_answer": [
+        "Defines criteria like market size, competition, regulation and fit with the product",
+        "Checks what made the first market work and whether that carries over",
+        "Plans a low-cost way to test before a full launch",
+        "Names what would make them stop or pull back"
+      ],
+      "follow_ups": [
+        "What would you need to change in the product for a new market?",
+        "How much would you spend before deciding it is working?"
+      ]
+    },
+    {
+      "id": "st-04",
+      "text": "What would make you shut down a product that still has loyal users?",
+      "strong_answer": [
+        "Weighs cost, growth and the opportunity cost of the team",
+        "Considers the effect on loyal users and on brand trust",
+        "Explores options short of a full shutdown",
+        "Plans a respectful way to wind it down if needed"
+      ],
+      "follow_ups": [
+        "How would you tell those users?",
+        "What would you do with the team afterwards?",
+        "When would you reverse the decision?"
+      ]
+    },
+    {
+      "id": "st-05",
+      "text": "How do you decide whether to build a capability in-house, buy a company or use a third-party tool?",
+      "strong_answer": [
+        "Asks whether the capability is core to how the company wins",
+        "Compares time, cost and control for each option",
+        "Considers lock-in and what happens if a vendor fails",
+        "Gives an example decision and the reasoning"
+      ],
+      "follow_ups": [
+        "When would buying a company be worth the risk?",
+        "What hidden costs do teams usually miss when they build?"
+      ]
+    },
+    {
+      "id": "st-06",
+      "text": "Where do you see the biggest opportunity for our company in the next three years, and why?",
+      "strong_answer": [
+        "Shows understanding of the company's current business and customers",
+        "Picks one opportunity and backs it with a clear reason",
+        "Considers what the company would need to win there",
+        "Names the main risk or competitor"
+      ],
+      "follow_ups": [
+        "What would you stop doing to make room for it?",
+        "How would you test the idea in the first six months?",
+        "Who is most likely to beat us to it?"
+      ]
+    },
+    {
+      "id": "st-07",
+      "text": "A large customer asks for a custom feature that no other customer needs. How do you handle it?",
+      "strong_answer": [
+        "Looks at how much the customer matters and what the feature would cost to keep",
+        "Checks whether the need hides a broader problem other customers have",
+        "Considers options like configuration, a partner or a paid custom project",
+        "Explains how they would say no if needed and keep the relationship"
+      ],
+      "follow_ups": [
+        "What if the customer threatens to leave?",
+        "How would this choice affect the roadmap for everyone else?"
+      ]
+    },
+    {
+      "id": "st-08",
+      "text": "How should a company decide whether to charge for an AI feature or include it for free?",
+      "strong_answer": [
+        "Considers the running cost of the feature per user",
+        "Thinks about how much value users get and how competitors price",
+        "Looks at the effect on adoption, upgrades and churn",
+        "Proposes a pricing approach and how to test it"
+      ],
+      "follow_ups": [
+        "What if usage costs grow faster than revenue?",
+        "How would you price it for heavy users?",
+        "What would make you change the price after launch?"
+      ]
+    },
+    {
+      "id": "st-09",
+      "text": "How would you decide whether to launch in a new country or grow deeper in your home market?",
+      "strong_answer": [
+        "Compares the size of the remaining home opportunity with the new market",
+        "Considers what it takes to win abroad, like regulation, partners and local needs",
+        "Weighs focus and risk for the team",
+        "Gives a recommendation with the conditions that would change it"
+      ],
+      "follow_ups": [
+        "What would you need to see before going abroad?",
+        "How would you test the new market cheaply?"
+      ]
+    },
+    {
+      "id": "st-10",
+      "text": "What is a company whose strategy you admire, and why?",
+      "strong_answer": [
+        "Picks a company and explains its strategy clearly",
+        "Explains why the strategy works, not just that the company is successful",
+        "Mentions a risk or weakness in the strategy",
+        "Connects the lesson to their own work"
+      ],
+      "follow_ups": [
+        "What would you change in their strategy?",
+        "Who could disrupt them?"
+      ]
+    },
+    {
+      "id": "st-11",
+      "text": "Should a software company that sells to small businesses start selling to large enterprises?",
+      "strong_answer": [
+        "Explains what changes when selling to enterprises, like sales, security and support",
+        "Weighs the bigger deals against slower sales and custom requests",
+        "Considers the effect on the small business product",
+        "Gives a clear recommendation and first steps"
+      ],
+      "follow_ups": [
+        "What would you build first for enterprises?",
+        "How would you protect the small business experience?"
+      ]
+    },
+    {
+      "id": "st-12",
+      "text": "A large tech company has just launched a product that competes with yours. How do you respond?",
+      "strong_answer": [
+        "Stays calm and studies who the new product appeals to",
+        "Identifies where they can still win, like a niche, speed or service",
+        "Decides what to double down on and what to stop",
+        "Plans how to watch the impact"
+      ],
+      "follow_ups": [
+        "Which customers are most at risk?",
+        "What would you tell your team?"
+      ]
+    },
+    {
+      "id": "st-13",
+      "text": "How would you build a lasting advantage for a product that is easy to copy?",
+      "strong_answer": [
+        "Explains why features alone are not a lasting advantage",
+        "Considers network effects, data, brand, switching costs or distribution",
+        "Picks the advantage that fits the product best",
+        "Explains how to build it step by step"
+      ],
+      "follow_ups": [
+        "How long would it take?",
+        "What would a competitor do to break it?"
+      ]
+    },
+    {
+      "id": "st-14",
+      "text": "Should a ride-hailing company start a food delivery business?",
+      "strong_answer": [
+        "Looks at what can be shared, like drivers, users and payments",
+        "Considers what is different, like restaurants and operations",
+        "Weighs the risk of losing focus",
+        "Gives a recommendation and how to test it"
+      ],
+      "follow_ups": [
+        "What would make this a mistake?",
+        "How would you measure success in year one?"
+      ]
+    },
+    {
+      "id": "st-15",
+      "text": "How would you price a new product that has no direct competitor?",
+      "strong_answer": [
+        "Starts from the value to the customer and what they pay today for alternatives",
+        "Considers costs and the business model",
+        "Proposes a way to test prices",
+        "Thinks about how pricing shapes who buys"
+      ],
+      "follow_ups": [
+        "Would you start high or low, and why?",
+        "How often would you change the price?"
+      ]
+    },
+    {
+      "id": "st-16",
+      "text": "You become PM of a product that is losing market share. What do you do in your first 90 days?",
+      "strong_answer": [
+        "Spends time learning why customers are leaving",
+        "Separates quick wins from deeper fixes",
+        "Builds a plan with clear priorities and checkpoints",
+        "Gets the team and leadership aligned"
+      ],
+      "follow_ups": [
+        "What would you do in your first week?",
+        "What if the real problem is pricing, not product?"
+      ]
+    },
+    {
+      "id": "st-17",
+      "text": "How should a company decide between growth and profitability this year?",
+      "strong_answer": [
+        "Considers cash, funding and investor expectations",
+        "Looks at unit economics and the payback of growth spend",
+        "Points out that the answer can differ by product or market",
+        "Gives a clear position with reasons"
+      ],
+      "follow_ups": [
+        "What would you cut first to become profitable?",
+        "Which metric would you watch every week?"
+      ]
+    },
+    {
+      "id": "st-18",
+      "text": "A partner that brings in a large share of your revenue wants better terms. What do you do?",
+      "strong_answer": [
+        "Understands how much the company depends on the partner and why they ask",
+        "Looks at options like negotiating, giving value instead of price or reducing dependence",
+        "Prepares for the worst case",
+        "Makes a recommendation with a plan"
+      ],
+      "follow_ups": [
+        "What would make you walk away?",
+        "How would you reduce this dependence over time?"
+      ]
+    },
+    {
+      "id": "st-19",
+      "text": "How would you decide whether to open your product to outside developers?",
+      "strong_answer": [
+        "Explains what the company gains, like more use cases and stickiness",
+        "Considers the costs, like support, security and quality control",
+        "Checks whether there is real demand from developers",
+        "Proposes a first step and how to measure it"
+      ],
+      "follow_ups": [
+        "Which partners would you start with?",
+        "How would you stop bad apps hurting your brand?"
+      ]
+    },
+    {
+      "id": "st-20",
+      "text": "When should a company build a second product instead of improving its first one?",
+      "strong_answer": [
+        "Looks at how much growth is left in the first product",
+        "Considers whether the company has the strengths to win with a second product",
+        "Weighs the cost of splitting focus",
+        "Gives signals that would show the right time"
+      ],
+      "follow_ups": [
+        "How would you staff the second product?",
+        "What would make you stop it?"
+      ]
+    },
+    {
+      "id": "st-21",
+      "text": "How would you evaluate an offer to buy a small competitor?",
+      "strong_answer": [
+        "Clarifies what the company would really gain, like customers, people or technology",
+        "Compares buying with building or partnering",
+        "Considers integration risks and culture",
+        "Gives a clear view on price and conditions"
+      ],
+      "follow_ups": [
+        "What would you check in the first week of due diligence?",
+        "What usually goes wrong after an acquisition?"
+      ]
+    },
+    {
+      "id": "st-22",
+      "text": "What makes growing a platform with two sides different from growing a single product?",
+      "strong_answer": [
+        "Explains the chicken-and-egg problem",
+        "Describes ways to attract the first side",
+        "Talks about balancing both sides over time",
+        "Gives an example"
+      ],
+      "follow_ups": [
+        "Which side would you subsidise, and why?",
+        "How do you know when the platform is healthy?"
+      ]
+    },
+    {
+      "id": "st-23",
+      "text": "How would you protect a mature product against new AI-first competitors?",
+      "strong_answer": [
+        "Identifies what the mature product has that new players lack, like data, users and trust",
+        "Finds where AI can improve the core user jobs",
+        "Considers the risk of being disrupted on price or experience",
+        "Proposes a plan with clear first bets"
+      ],
+      "follow_ups": [
+        "What would you build first?",
+        "What would you stop doing?"
+      ]
+    },
+    {
+      "id": "st-24",
+      "text": "Should a subscription streaming service add a cheaper plan with ads?",
+      "strong_answer": [
+        "Looks at who would choose the cheaper plan and who might downgrade",
+        "Considers ad revenue against lost subscription revenue",
+        "Thinks about the effect on user experience and brand",
+        "Gives a recommendation and how to test it"
+      ],
+      "follow_ups": [
+        "How would you limit downgrades?",
+        "What would success look like after a year?"
+      ]
+    },
+    {
+      "id": "st-25",
+      "text": "You have three possible markets to enter, each with different sizes and risks. How do you choose?",
+      "strong_answer": [
+        "Sets clear criteria and weights",
+        "Scores each market honestly, including risks",
+        "Considers sequencing instead of only one choice",
+        "Explains how they would validate the top choice"
+      ],
+      "follow_ups": [
+        "What would make you change the order?",
+        "How would you explain the choice to the board?"
+      ]
+    },
+    {
+      "id": "st-26",
+      "text": "How would you decide whether to make part of your product open source?",
+      "strong_answer": [
+        "Explains the possible gains, like adoption, trust and contributions",
+        "Considers the risks to revenue and competitive advantage",
+        "Decides which part is safe to open",
+        "Plans how to measure if it worked"
+      ],
+      "follow_ups": [
+        "How would you still make money?",
+        "What if a competitor uses your open source code?"
+      ]
+    },
+    {
+      "id": "st-27",
+      "text": "What would make you change the main customer your product is built for?",
+      "strong_answer": [
+        "Names signals like poor retention or a stronger pull from another group",
+        "Weighs the cost of change for current customers",
+        "Explains how to test the new customer before switching",
+        "Plans how to handle the transition"
+      ],
+      "follow_ups": [
+        "How would you tell your current customers?",
+        "What if your team disagrees?"
+      ]
+    },
+    {
+      "id": "st-28",
+      "text": "A new regulation will affect your core feature in six months. What do you do?",
+      "strong_answer": [
+        "Understands exactly what the rule requires and its effect on users",
+        "Builds a plan with options and a timeline",
+        "Involves legal, engineering and customer-facing teams early",
+        "Looks for any opportunity the change creates"
+      ],
+      "follow_ups": [
+        "What would you tell customers and when?",
+        "What if the rule is still unclear?"
+      ]
+    },
+    {
+      "id": "st-29",
+      "text": "How would you grow a product that already reaches most of its target market?",
+      "strong_answer": [
+        "Considers raising usage or revenue per user",
+        "Looks at adjacent customer groups or new use cases",
+        "Considers new markets or products",
+        "Prioritises the options with clear reasoning"
+      ],
+      "follow_ups": [
+        "Which option is the least risky?",
+        "How would you know it is working?"
+      ]
+    },
+    {
+      "id": "st-30",
+      "text": "How would you decide whether to bundle two products or sell them separately?",
+      "strong_answer": [
+        "Looks at whether the same customers buy both and why",
+        "Considers pricing, revenue and the effect on each product",
+        "Thinks about competitors and how customers compare offers",
+        "Proposes a test before a full change"
+      ],
+      "follow_ups": [
+        "What could go wrong with a bundle?",
+        "How would sales teams react?"
+      ]
+    }
+  ]
+}

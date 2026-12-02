@@ -1,0 +1,86 @@
+{
+  "role": "product_manager",
+  "label": "Product Manager",
+  "version": 2,
+  "note": "Original questions written for this project. Common short questions are used as they are.",
+  "titles": [
+    "product manager",
+    "senior product manager",
+    "lead product manager",
+    "group product manager",
+    "principal product manager",
+    "associate product manager",
+    "product lead",
+    "head of product",
+    "pm",
+    "apm"
+  ],
+  "screening_openers": [
+    {
+      "id": "sc-01",
+      "text": "Walk me through your background.",
+      "strong_answer": [
+        "Keeps it to about two minutes and in a clear order",
+        "Picks the few roles and results that matter for this job",
+        "Ends with why this role is the natural next step"
+      ],
+      "follow_ups": [
+        "Which of those roles taught you the most?",
+        "What are you proudest of in your current role?"
+      ]
+    },
+    {
+      "id": "sc-02",
+      "text": "Why this company?",
+      "strong_answer": [
+        "Shows they know what the company does and who it serves",
+        "Gives a reason specific to this company, not one that fits any company",
+        "Connects the company to their own experience or interests"
+      ],
+      "follow_ups": [
+        "What would you change about our product?",
+        "Which other companies are you looking at?"
+      ]
+    },
+    {
+      "id": "sc-03",
+      "text": "Why are you looking to move from your current role?",
+      "strong_answer": [
+        "Gives an honest reason framed around growth or fit",
+        "Stays positive about the current employer",
+        "Links the reason to what this role offers"
+      ],
+      "follow_ups": [
+        "What would make you stay where you are?",
+        "What have you not been able to do in your current role?"
+      ]
+    },
+    {
+      "id": "sc-04",
+      "text": "What are you looking for in your next role?",
+      "strong_answer": [
+        "Names clear things they want, like scope, problems or team",
+        "Shows those things match this role",
+        "Sounds considered rather than generic"
+      ],
+      "follow_ups": [
+        "What would a great first year look like for you?",
+        "What kind of manager do you work best with?"
+      ]
+    }
+  ],
+  "resume_question": {
+    "strong_answer": [
+      "Sets up the situation and why it mattered",
+      "Makes their own role clear, separate from the team",
+      "Explains the decision they made and the trade-offs",
+      "Gives the result, with numbers where possible",
+      "Says what they learned or would do differently"
+    ],
+    "follow_ups": [
+      "What was your own part, not the team's?",
+      "How did you measure the result?",
+      "What would you do differently next time?"
+    ]
+  }
+}

@@ -1,0 +1,428 @@
+{
+  "questions": [
+    {
+      "id": "ma-01",
+      "text": "Weekly active users of a messaging app dropped 8% last week. Walk me through how you would find out why.",
+      "strong_answer": [
+        "First checks if the drop is real, such as a tracking bug or a change in definition",
+        "Splits the data by platform, region, app version and user type",
+        "Checks internal changes like releases and outside events like holidays or competitors",
+        "Forms a hypothesis and says what data would confirm it"
+      ],
+      "follow_ups": [
+        "What if the drop is only on one Android version?",
+        "How fast would you tell leadership, and what would you say?",
+        "What if you find no single cause?"
+      ]
+    },
+    {
+      "id": "ma-02",
+      "text": "What is the one metric you would use to judge the health of a food delivery app, and what would you watch alongside it?",
+      "strong_answer": [
+        "Picks a metric that reflects value for customers, restaurants and riders",
+        "Explains why it beats other options like downloads or gross order value",
+        "Adds guardrail metrics such as delivery time, cancellations or rider earnings",
+        "Says how the metric could be gamed or mislead"
+      ],
+      "follow_ups": [
+        "Would your answer change for a new city launch?",
+        "How would you split this metric to find problems?"
+      ]
+    },
+    {
+      "id": "ma-03",
+      "text": "You launched a new onboarding flow. Sign-ups went up, but 30-day retention went down. What do you make of it?",
+      "strong_answer": [
+        "Asks whether the new sign-ups are a different kind of user",
+        "Compares retention for similar groups, not the blended total",
+        "Considers whether the new flow skipped a step that set users up well",
+        "Decides what to do next, such as keep, roll back or change part of the flow"
+      ],
+      "follow_ups": [
+        "How long would you wait before deciding?",
+        "What if total retained users still went up?",
+        "Which one number would you show the CEO?"
+      ]
+    },
+    {
+      "id": "ma-04",
+      "text": "How would you set up an A/B test for a new checkout button, and how would you decide when to stop it?",
+      "strong_answer": [
+        "States a clear hypothesis and one primary metric",
+        "Thinks about sample size, test length and weekly patterns",
+        "Adds guardrail metrics like refunds or support tickets",
+        "Avoids stopping early just because the result looks good"
+      ],
+      "follow_ups": [
+        "What if the result is positive on mobile and negative on desktop?",
+        "What if you do not have enough traffic for a proper test?"
+      ]
+    },
+    {
+      "id": "ma-05",
+      "text": "Define success metrics for a feature that lets users save articles to read later.",
+      "strong_answer": [
+        "Separates adoption, engagement and the real outcome, such as articles actually read",
+        "Picks one primary metric and explains why",
+        "Notes that saves alone can be a vanity number",
+        "Thinks about the effect on the rest of the product"
+      ],
+      "follow_ups": [
+        "What if people save a lot but rarely come back to read?",
+        "How would you set a target for the first quarter?",
+        "What would tell you to stop investing in this?"
+      ]
+    },
+    {
+      "id": "ma-06",
+      "text": "Revenue is flat, but the number of paying customers grew. What could explain this, and what would you look at?",
+      "strong_answer": [
+        "Breaks revenue into customers times revenue per customer",
+        "Looks at plan mix, discounts, downgrades and churn of big customers",
+        "Checks for timing effects like annual plans or billing changes",
+        "Says which explanation they would check first and why"
+      ],
+      "follow_ups": [
+        "Is this a good or a bad sign for the business?",
+        "What would you change in the pricing page, if anything?"
+      ]
+    },
+    {
+      "id": "ma-07",
+      "text": "A dashboard shows average session length went up after a release. Is that good news?",
+      "strong_answer": [
+        "Asks what the product is for, since longer is not always better",
+        "Checks whether users are stuck or confused rather than engaged",
+        "Looks at the distribution, not only the average",
+        "Pairs the number with outcome metrics like task completion or return visits"
+      ],
+      "follow_ups": [
+        "What data would convince you it is good news?",
+        "How would this change for a payments app versus a video app?"
+      ]
+    },
+    {
+      "id": "ma-08",
+      "text": "How would you measure whether an AI support chatbot is actually helping customers?",
+      "strong_answer": [
+        "Looks at whether the issue was truly solved, not just whether the chat ended",
+        "Tracks repeat contacts and hand-offs to human agents",
+        "Uses quality checks on a sample of conversations",
+        "Watches for harm, like wrong answers given with confidence"
+      ],
+      "follow_ups": [
+        "How would you tell a solved issue from a customer who gave up?",
+        "What target would you set for the first month?",
+        "How would you compare it fairly against human agents?"
+      ]
+    },
+    {
+      "id": "ma-09",
+      "text": "How would you measure the success of a newly launched search feature?",
+      "strong_answer": [
+        "Defines what a successful search looks like for the user",
+        "Picks a primary metric and a few supporting ones",
+        "Includes guardrails like searches with no results or quick exits",
+        "Plans how to compare before and after fairly"
+      ],
+      "follow_ups": [
+        "What if searches go up but purchases do not?",
+        "How would you measure search quality directly?"
+      ]
+    },
+    {
+      "id": "ma-10",
+      "text": "Payment success rate dropped, but only for one payment method. How do you investigate?",
+      "strong_answer": [
+        "Checks whether the data is right before anything else",
+        "Splits by bank, device, app version and time",
+        "Checks recent changes on your side and on the partner side",
+        "Decides what to tell users and partners while investigating"
+      ],
+      "follow_ups": [
+        "What if the partner says nothing changed on their side?",
+        "How would you prevent this next time?"
+      ]
+    },
+    {
+      "id": "ma-11",
+      "text": "What metrics would you track for the free trial of a software product?",
+      "strong_answer": [
+        "Tracks trial starts, activation and conversion to paid",
+        "Defines a clear activation moment that predicts paying",
+        "Looks at time to value during the trial",
+        "Watches quality of trial users, not just volume"
+      ],
+      "follow_ups": [
+        "How would you choose the activation moment?",
+        "What if conversion is fine but paid users churn quickly?"
+      ]
+    },
+    {
+      "id": "ma-12",
+      "text": "How would you decide if a change to a recommendation feed improved the user experience?",
+      "strong_answer": [
+        "Goes beyond clicks to longer-term signals like return visits",
+        "Runs a fair experiment with a clear primary metric",
+        "Watches for negative effects like less variety or regret",
+        "Combines numbers with qualitative feedback"
+      ],
+      "follow_ups": [
+        "What if clicks go up and satisfaction goes down?",
+        "How long would you run the test?"
+      ]
+    },
+    {
+      "id": "ma-13",
+      "text": "A product gets many sign-ups, but very few users come back after the first day. What do you look at?",
+      "strong_answer": [
+        "Looks at the first-day journey and where users drop off",
+        "Compares users who came back with those who did not",
+        "Checks whether the sign-ups are the right users",
+        "Proposes a hypothesis and a test to fix it"
+      ],
+      "follow_ups": [
+        "What would you change first in onboarding?",
+        "How would you know if the problem is the product or the marketing?"
+      ]
+    },
+    {
+      "id": "ma-14",
+      "text": "What would you choose as the north star metric for a ride-hailing app, and why?",
+      "strong_answer": [
+        "Picks a metric that reflects value for riders and drivers",
+        "Explains why it beats alternatives like downloads or revenue",
+        "Lists the inputs that drive the metric",
+        "Names guardrails like safety or driver earnings"
+      ],
+      "follow_ups": [
+        "How could teams game this metric?",
+        "Would the metric change in a new city?"
+      ]
+    },
+    {
+      "id": "ma-15",
+      "text": "How would you measure the impact of the customer support team on retention?",
+      "strong_answer": [
+        "Links support contacts to later retention for similar customers",
+        "Accounts for the fact that unhappy customers contact support more",
+        "Considers resolution quality, not only speed",
+        "Suggests an experiment or comparison to separate cause from correlation"
+      ],
+      "follow_ups": [
+        "How would you get a fair comparison group?",
+        "What would you tell the head of support?"
+      ]
+    },
+    {
+      "id": "ma-16",
+      "text": "What would you look at to decide whether a feature should be removed?",
+      "strong_answer": [
+        "Looks at usage, who uses it and how much they rely on it",
+        "Considers the cost to maintain it",
+        "Checks whether removing it would hurt important customers",
+        "Plans how to test or phase the removal"
+      ],
+      "follow_ups": [
+        "What if a small group of big customers loves it?",
+        "How would you tell users?"
+      ]
+    },
+    {
+      "id": "ma-17",
+      "text": "Your A/B test shows a small lift, but the result is not statistically significant. What do you do?",
+      "strong_answer": [
+        "Explains what not significant means in plain words",
+        "Checks whether the test had enough users and time",
+        "Considers the cost of being wrong either way",
+        "Makes a clear decision and explains it"
+      ],
+      "follow_ups": [
+        "Would you ever ship it anyway?",
+        "How would you design the next test?"
+      ]
+    },
+    {
+      "id": "ma-18",
+      "text": "How would you measure whether your push notification strategy is annoying users?",
+      "strong_answer": [
+        "Looks at opt-outs, uninstalls and disabled notifications",
+        "Compares engagement for users with different notification levels",
+        "Separates useful notifications from noisy ones",
+        "Proposes limits or tests based on what they find"
+      ],
+      "follow_ups": [
+        "How many notifications is too many?",
+        "What would you do if marketing disagrees?"
+      ]
+    },
+    {
+      "id": "ma-19",
+      "text": "What metrics would you use for a marketplace that connects tutors and students?",
+      "strong_answer": [
+        "Covers both sides: students and tutors",
+        "Tracks successful matches and repeat lessons",
+        "Watches the balance between supply and demand",
+        "Includes quality signals like ratings or learning outcomes"
+      ],
+      "follow_ups": [
+        "What if you have too many tutors and too few students?",
+        "Which single metric would you report to the board?"
+      ]
+    },
+    {
+      "id": "ma-20",
+      "text": "Churn went up this month for customers on annual plans. Where do you start?",
+      "strong_answer": [
+        "Checks whether more annual plans simply came up for renewal",
+        "Splits churned customers by segment, plan and usage",
+        "Looks at product, price or competitor changes",
+        "Talks to churned customers or reads their reasons"
+      ],
+      "follow_ups": [
+        "What would you do in the next 30 days to reduce it?",
+        "How would you spot customers at risk earlier?"
+      ]
+    },
+    {
+      "id": "ma-21",
+      "text": "How would you estimate the number of digital payments made in a large city in one day?",
+      "strong_answer": [
+        "Breaks the problem into clear parts like people, usage and frequency",
+        "States assumptions out loud and keeps the numbers simple",
+        "Sanity-checks the result from a second angle",
+        "Explains which assumption matters most"
+      ],
+      "follow_ups": [
+        "Which assumption are you least sure about?",
+        "How would you check this estimate with real data?"
+      ]
+    },
+    {
+      "id": "ma-22",
+      "text": "How would you measure the quality of search results without asking users directly?",
+      "strong_answer": [
+        "Uses behaviour signals like clicks, time on result and returns to search",
+        "Watches out for misleading signals like clicks on bad results",
+        "Suggests human review of a sample of queries",
+        "Combines signals into a simple quality score"
+      ],
+      "follow_ups": [
+        "What would a bad search look like in the data?",
+        "How would you check your quality score is right?"
+      ]
+    },
+    {
+      "id": "ma-23",
+      "text": "Average order value dropped after you launched a discount. Was the discount a mistake?",
+      "strong_answer": [
+        "Looks at total revenue, margin and number of orders, not only order value",
+        "Checks whether new or existing customers drove the change",
+        "Considers longer-term effects like repeat purchases",
+        "Makes a clear judgement and what they would change"
+      ],
+      "follow_ups": [
+        "How would you design the next discount differently?",
+        "How long would you wait before judging?"
+      ]
+    },
+    {
+      "id": "ma-24",
+      "text": "What early signals would warn you that a business customer is likely to cancel?",
+      "strong_answer": [
+        "Names usage signals like fewer active users or less frequent use",
+        "Includes relationship signals like a champion leaving or support complaints",
+        "Explains how to check which signals actually predict cancellation",
+        "Describes what the team would do when a signal appears"
+      ],
+      "follow_ups": [
+        "Who should act on these signals?",
+        "How would you avoid too many false alarms?"
+      ]
+    },
+    {
+      "id": "ma-25",
+      "text": "How would you measure the success of an AI assistant inside a product?",
+      "strong_answer": [
+        "Measures whether users got their task done, not just whether they chatted",
+        "Tracks repeat use and trust over time",
+        "Checks answer quality and harmful mistakes",
+        "Considers the cost of running it per user"
+      ],
+      "follow_ups": [
+        "How would you measure wrong answers at scale?",
+        "What would make you turn it off?"
+      ]
+    },
+    {
+      "id": "ma-26",
+      "text": "Two dashboards show different numbers for the same metric. How do you sort it out?",
+      "strong_answer": [
+        "Compares definitions, filters and time zones first",
+        "Traces each number back to its data source",
+        "Agrees one definition with the people who use it",
+        "Fixes the process so it does not happen again"
+      ],
+      "follow_ups": [
+        "Who should own the official number?",
+        "How would you explain the difference to leadership?"
+      ]
+    },
+    {
+      "id": "ma-27",
+      "text": "How would you set targets for a product that has no historical data?",
+      "strong_answer": [
+        "Uses benchmarks, similar products or a small test to estimate",
+        "Sets ranges instead of one exact number",
+        "Picks a few input metrics the team can influence",
+        "Plans to update targets once real data arrives"
+      ],
+      "follow_ups": [
+        "What if leadership wants one number?",
+        "How soon would you revise the targets?"
+      ]
+    },
+    {
+      "id": "ma-28",
+      "text": "What does a healthy funnel look like for a subscription video app?",
+      "strong_answer": [
+        "Lays out the funnel from visit to sign-up, trial, paid and renewal",
+        "Names the key conversion rates to watch",
+        "Explains which step usually matters most and why",
+        "Mentions engagement signals that predict renewal"
+      ],
+      "follow_ups": [
+        "Where would you invest first if every step looked average?",
+        "How would the funnel differ for a cheaper plan with ads?"
+      ]
+    },
+    {
+      "id": "ma-29",
+      "text": "Users who use feature X stay much longer. Should you push every user to use feature X?",
+      "strong_answer": [
+        "Points out that this may be correlation, not cause",
+        "Suggests a test to check whether the feature causes better retention",
+        "Considers whether pushing the feature could annoy users",
+        "Decides what to do based on the test"
+      ],
+      "follow_ups": [
+        "How would you design that test?",
+        "What if the test shows no effect?"
+      ]
+    },
+    {
+      "id": "ma-30",
+      "text": "How would you measure whether a new pricing page works?",
+      "strong_answer": [
+        "Defines the main goal, like paid conversion or the right plan choice",
+        "Looks at plan mix and revenue per visitor, not just clicks",
+        "Watches for side effects like more support questions or refunds",
+        "Plans an experiment and how long to run it"
+      ],
+      "follow_ups": [
+        "What if conversion goes up but revenue per user goes down?",
+        "How would you test prices without upsetting customers?"
+      ]
+    }
+  ]
+}

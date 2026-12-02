@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 RESUME_FILE_SUFFIXES = (".pdf", ".txt", ".md")
 
@@ -27,6 +27,8 @@ class RoundType(str, Enum):
     BEHAVIOURAL = "behavioural"
     STRATEGY = "strategy"
     EXECUTION = "execution"
+    EXPERIENCE = "experience"  # resume deep-dive, needs a resume
+    SCREENING = "screening"  # recruiter-style first call
 
     @property
     def label(self) -> str:
@@ -36,6 +38,8 @@ class RoundType(str, Enum):
             "behavioural": "Behavioural",
             "strategy": "Strategy",
             "execution": "Execution",
+            "experience": "Experience (resume deep-dive)",
+            "screening": "Screening",
         }[self.value]
 
 
@@ -49,6 +53,13 @@ _ROUND_ALIASES = {
     "behavioral": RoundType.BEHAVIOURAL,
     "strategy": RoundType.STRATEGY,
     "execution": RoundType.EXECUTION,
+    "experience": RoundType.EXPERIENCE,
+    "resume": RoundType.EXPERIENCE,
+    "deep_dive": RoundType.EXPERIENCE,
+    "resume_deep_dive": RoundType.EXPERIENCE,
+    "screening": RoundType.SCREENING,
+    "screen": RoundType.SCREENING,
+    "recruiter": RoundType.SCREENING,
 }
 
 
@@ -129,6 +140,10 @@ class SessionSetup(BaseModel):
     seniority: str = Field(min_length=1)
     length_minutes: int = Field(default=30, ge=10, le=90)
 
+    # Which question set the target role maps to, like "product_manager".
+    role_id: str = "product_manager"
+    role_note: str | None = None  # set when the role was not recognised
+
     @field_validator("candidate_name", "target_role", "company", "seniority", mode="before")
     @classmethod
     def _strip(cls, v):
@@ -139,14 +154,30 @@ class SessionSetup(BaseModel):
     def _round(cls, v):
         return parse_round_type(v)
 
+    @model_validator(mode="after")
+    def _experience_needs_resume(self) -> "SessionSetup":
+        if self.round_type == RoundType.EXPERIENCE and not self.resume_text:
+            reason = f" ({self.resume_warning})" if self.resume_warning and self.resume_source != "none" else ""
+            raise ValueError(f"The experience round needs a resume{reason}. "
+                             "Pass --resume or pick another round type.")
+        return self
+
     @property
     def has_resume(self) -> bool:
         return bool(self.resume_text)
 
     @classmethod
     def from_inputs(cls, *, resume: str | None = None, **fields) -> "SessionSetup":
-        """Build a setup from raw inputs, loading the resume from text or a file."""
+        """Build a setup from raw inputs, loading the resume from text or a file.
+
+        The target role text is matched to a role in the question bank. A role
+        the bank does not know uses the product manager questions, with a note.
+        """
+        from app.planning.bank import default_bank  # here to avoid a circular import
+
         result = load_resume(resume)
+        if "role_id" not in fields and isinstance(fields.get("target_role"), str):
+            fields["role_id"], fields["role_note"] = default_bank().match_role(fields["target_role"])
         return cls(
             resume_text=result.text,
             resume_source=result.source,

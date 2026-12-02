@@ -4,19 +4,25 @@ Input: the SessionSetup and the company brief. Output: a RoundPlan with the
 questions in order, minutes for each and the rubric points the grader will
 use later.
 
-How it stays safe:
-- The model only picks from the question bank (by id). It never rewrites a
+Three kinds of round:
+- Bank rounds (product sense, metrics, behavioural, strategy, execution).
+  The model only picks from the question bank (by id). It never rewrites a
   question. To tie a question to the company it may add a lead-in: one
   sentence stating one trusted fact, placed before the unchanged bank text.
-  So the scenario and the rubric can never drift apart.
-- The lead-in must cite one official, reputable or corroborated fact.
-  Unverified facts are background only. Code checks every lead-in (fact,
-  numbers, names, no claims about company plans) and drops it if it breaks
-  a rule.
+  Code checks every lead-in and drops it if it breaks a rule.
+- Experience (resume deep-dive). The model writes questions from resume
+  lines, each citing the line it came from. Code checks every name and
+  number against the resume, the role and the company. A question that
+  fails is replaced from the behavioural bank. Needs a resume.
+- Screening. Four fixed openers from the bank plus 2 or 3 short resume
+  probes, written and checked the same way. No resume means openers only.
+
+Always:
 - The rubric is copied from the bank, never written by the model.
 - Code does the time arithmetic, so the plan always fits the session.
 - If the reply is unusable, the model gets one retry. If that also fails,
-  questions are picked straight from the bank.
+  questions come straight from the bank.
+- The resume goes only to the planner model, never to a search.
 """
 
 from __future__ import annotations
@@ -24,14 +30,14 @@ from __future__ import annotations
 import logging
 import random
 import re
-from typing import Any
+from typing import Any, Callable, Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langsmith import traceable
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from app.models import describe_error
-from app.planning.bank import BankQuestion, QuestionBank, default_bank
+from app.planning.bank import BankQuestion, QuestionBank, RoleBank, default_bank
 from app.research.brief import CompanyBrief, Fact, _estimate, _extract_json, _reply_text, _was_cut_off
 from app.research.sources import TRUSTED
 from app.session.setup import RoundType, SessionSetup
@@ -41,7 +47,18 @@ token_log = logging.getLogger("mock_interviewer.tokens")
 
 SHORT_SESSION = 25  # minutes; below this a round has 3-4 questions, otherwise 5-7
 MIN_QUESTION_MINUTES = 3
+SCREENING_MIN_MINUTES = 2  # screening questions are short
 MAX_LEAD_IN_WORDS = 25
+MAX_RESUME_QUESTION_WORDS = 45
+MAX_EXPERIENCE_QUESTIONS = 6
+MAX_SCREENING_QUESTIONS = 7
+MAX_RESUME_CHARS = 6000  # about 1,500 tokens; longer resumes are cut at a line end
+
+RESUME_REQUIRED = "The experience round needs a resume. Pass --resume or pick another round type."
+
+
+class ResumeRequiredError(ValueError):
+    """The experience round was asked for without a resume."""
 
 
 # --- time arithmetic ------------------------------------------------------------
@@ -56,16 +73,33 @@ def question_minutes(length: int) -> int:
     return length - reserve_minutes(length)
 
 
-def count_range(length: int) -> tuple[int, int]:
+def min_minutes(round_type: RoundType | None = None) -> int:
+    return SCREENING_MIN_MINUTES if round_type == RoundType.SCREENING else MIN_QUESTION_MINUTES
+
+
+def count_range(length: int, round_type: RoundType | None = None) -> tuple[int, int]:
     """How many questions a session of this length can hold."""
+    qm = question_minutes(length)
+    if round_type == RoundType.SCREENING:
+        low = 4  # the four openers
+        return low, max(low, min(MAX_SCREENING_QUESTIONS, qm // SCREENING_MIN_MINUTES))
     low, high = (3, 4) if length < SHORT_SESSION else (5, 7)
-    high = min(high, question_minutes(length) // MIN_QUESTION_MINUTES)
-    return low, max(low, high)
+    high = max(low, min(high, qm // MIN_QUESTION_MINUTES))
+    if round_type == RoundType.EXPERIENCE:
+        high = min(high, MAX_EXPERIENCE_QUESTIONS)
+        low = min(max(low, 4), high)
+    return low, high
 
 
-def default_count(length: int) -> int:
-    low, high = count_range(length)
+def default_count(length: int, round_type: RoundType | None = None) -> int:
+    low, high = count_range(length, round_type)
     return min(high, max(low, question_minutes(length) // 4))
+
+
+def probe_range(length: int) -> tuple[int, int]:
+    """How many resume probes a screening round has room for, after the openers."""
+    room = count_range(length, RoundType.SCREENING)[1] - 4
+    return min(2, room), min(3, room)
 
 
 def fit_minutes(suggested: list[float | None], total: int, minimum: int = MIN_QUESTION_MINUTES) -> list[int]:
@@ -92,14 +126,16 @@ def fit_minutes(suggested: list[float | None], total: int, minimum: int = MIN_QU
 
 class PlannedQuestion(BaseModel):
     position: int
-    bank_id: str
-    bank_text: str  # the exact bank question: what the grader uses
+    bank_id: str  # a bank id, or rq-01 and up for questions written from the resume
+    kind: Literal["bank", "opener", "resume"] = "bank"
+    bank_text: str  # the exact question the grader uses
     lead_in: str | None = None  # one sentence of company context, or none
     text: str  # the full question as planned: lead-in plus bank text
     minutes: int
     rubric: list[str]  # what a strong answer covers, copied from the bank
     follow_ups: list[str]  # examples for the interviewer in step 1.3
     fact_used: str | None = None  # the fact the lead-in states, with its label
+    resume_line: str | None = None  # for resume questions: "R7: the line it came from"
 
     @property
     def has_lead_in(self) -> bool:
@@ -109,6 +145,7 @@ class PlannedQuestion(BaseModel):
 class RoundPlan(BaseModel):
     company: str
     role: str
+    role_id: str = "product_manager"
     seniority: str
     round_type: RoundType
     length_minutes: int
@@ -124,10 +161,10 @@ class RoundPlan(BaseModel):
         ids = [q.bank_id for q in self.questions]
         if len(set(ids)) != len(ids):
             raise ValueError("the plan repeats a question")
-        low, high = count_range(self.length_minutes)
+        low, high = count_range(self.length_minutes, self.round_type)
         if not low <= len(self.questions) <= high:
             raise ValueError(f"the plan has {len(self.questions)} questions, expected {low} to {high}")
-        if any(q.minutes < MIN_QUESTION_MINUTES for q in self.questions):
+        if any(q.minutes < min_minutes(self.round_type) for q in self.questions):
             raise ValueError("a question has too little time")
         if self.total_minutes > self.length_minutes:
             raise ValueError("the plan is longer than the session")
@@ -136,6 +173,21 @@ class RoundPlan(BaseModel):
     @property
     def total_minutes(self) -> int:
         return sum(q.minutes for q in self.questions) + self.reserve_minutes
+
+
+def _bank_item(q: BankQuestion, position: int, minutes: int, kind: str = "bank") -> PlannedQuestion:
+    return PlannedQuestion(position=position, bank_id=q.id, kind=kind, bank_text=q.text, text=q.text,
+                           minutes=minutes, rubric=list(q.strong_answer), follow_ups=list(q.follow_ups))
+
+
+def _new_plan(setup: SessionSetup, questions: list[PlannedQuestion], made_by: str,
+              notes: list[str] | None = None, company_note: str | None = None, fallback: bool = False) -> RoundPlan:
+    return RoundPlan(
+        company=setup.company, role=setup.target_role, role_id=setup.role_id, seniority=setup.seniority,
+        round_type=setup.round_type, length_minutes=setup.length_minutes,
+        reserve_minutes=reserve_minutes(setup.length_minutes), questions=questions, made_by=made_by,
+        fallback=fallback, notes=notes or [], company_note=company_note,
+    )
 
 
 # --- what the model must return -----------------------------------------------------
@@ -159,11 +211,29 @@ class _Draft(BaseModel):
     questions: list[_DraftQuestion]
 
 
+class _ResumeDraftQuestion(BaseModel):
+    resume_line: str = ""
+    question: str = Field(min_length=5)
+    minutes: float | None = None
+
+    @field_validator("resume_line", mode="before")
+    @classmethod
+    def _line_id(cls, v):
+        if isinstance(v, list):
+            v = v[0] if len(v) == 1 else ""
+        v = str(v or "").strip().upper()
+        return f"R{v}" if v.isdigit() else v
+
+
+class _ResumeDraft(BaseModel):
+    questions: list[_ResumeDraftQuestion]
+
+
 SYSTEM_PROMPT = """You plan one mock interview round by picking questions from a question bank.
 
 Rules:
 1. Pick {low} to {high} questions from the bank list, each bank id at most once. Prefer questions that fit the company and role. Order them like a real interview: an easier opener first, the hardest in the middle.
-2. Never change a bank question. Its text and its "strong answer" points are fixed.
+2. Never change a bank question. Its text is fixed.
 3. For a question where a company fact makes it more relevant, you may add a "lead_in": ONE short sentence (at most {max_words} words) that states ONE fact from "Facts you may use". Put that fact's id in "fact_used". Otherwise leave "lead_in" empty.
 4. The lead-in only states the fact. Never say the company wants, plans or will do anything. The bank question that follows talks about "your company".
 5. Facts under "Background only" help you choose questions and must never appear in a lead-in. Never add facts, numbers or names that are not in the cited fact.
@@ -175,6 +245,31 @@ Reply with JSON only, in exactly this shape:
 BEHAVIOURAL_RULE = ("\n7. This is a behavioural round: questions are about the candidate's own past, so never add "
                     "a lead-in. Only pick and order the questions, using the facts to choose what fits the role.")
 
+EXPERIENCE_PROMPT = """You write the questions for a resume deep-dive interview round.
+
+Rules:
+1. Write {low} to {high} questions. Each one is about ONE item on the resume below. Put the id of the line it comes from (like "R7") in "resume_line".
+2. Each question asks the candidate to walk through that item: the situation, their own part, the decisions and trade-offs, the result and what they learned. One question, at most {max_words} words, speaking to the candidate as "you".
+3. Use only names, products, companies and numbers that appear in the resume. Never invent or guess a detail. If the resume gives no number, do not add one.
+4. Cover different jobs or projects. Start with the items most relevant to the target role.
+5. Suggest minutes for each question. All questions share {minutes} minutes.
+
+Reply with JSON only, in exactly this shape:
+{{"questions": [{{"resume_line": "R4", "question": "Walk me through ...", "minutes": 5}}]}}"""
+
+SCREENING_PROMPT = """You write short resume probes for a recruiter screening call.
+
+The call already asks four fixed questions: the candidate's background, why this company, why they want to move and what they want next. Do not repeat those.
+
+Rules:
+1. Write {low} to {high} probes. Each one checks ONE item on the resume below. Put the id of the line it comes from (like "R7") in "resume_line".
+2. A probe is a quick, friendly question a recruiter would ask to understand that item, at most 30 words, speaking to the candidate as "you".
+3. Use only names, products, companies and numbers that appear in the resume. Never invent or guess a detail. If the resume gives no number, do not add one.
+4. Pick items most relevant to the target role, from different jobs or projects.
+
+Reply with JSON only, in exactly this shape:
+{{"questions": [{{"resume_line": "R4", "question": "Can you tell me more about ...?"}}]}}"""
+
 RETRY_TEXT = ("Your last reply could not be used: {problems}. Reply again with JSON only, "
               "in exactly the shape described, following every rule.")
 
@@ -185,18 +280,50 @@ _WORD = re.compile(r"[A-Za-z][\w\-'’]*")
 _INTENT = re.compile(
     r"\b(wants?|wanted|wishes|plans? to|planning|planned|will|intends?|is going to|considering|"
     r"exploring|aims? to|hopes? to|looking to|set to)\b", re.IGNORECASE)
+# Capitalised words that often start a question. They are not names.
+_STARTERS = {
+    "a", "an", "the", "you", "your", "i", "we", "what", "how", "why", "which", "who", "where", "when", "can",
+    "could", "would", "did", "do", "does", "was", "were", "is", "are", "tell", "walk", "describe", "explain",
+    "share", "talk", "take", "let", "looking", "thinking", "in", "at", "on", "for", "as", "after", "before",
+    "during", "given", "if", "this", "that", "please", "since", "while", "once", "going", "back", "with",
+    "from", "about", "across", "so", "and", "now", "regarding", "considering", "based", "earlier",
+    "previously", "first", "also", "then", "but", "or", "because", "like", "following", "speaking",
+    "moving", "turning", "still", "over", "between", "beyond", "outside", "besides", "apart", "overall",
+    "imagine", "suppose", "say", "think", "picture", "help", "give", "name", "pick",
+}
+# Common words that do not show a question is about its cited line.
+_PLAIN = {
+    "about", "after", "also", "and", "because", "before", "being", "between", "could", "from", "have", "into",
+    "more", "most", "only", "other", "over", "such", "than", "that", "their", "them", "then", "there", "these",
+    "they", "this", "through", "under", "using", "very", "were", "what", "when", "where", "which", "while",
+    "with", "would", "your", "walk", "tell", "team", "work", "worked", "role",
+}
 
 
 def _numbers(text: str) -> set[str]:
     return {n.replace(",", "") for n in _NUMBER.findall(text)}
 
 
-def _names(text: str) -> set[str]:
-    """Capitalised words that are not the first word of a sentence."""
+def _strip_possessive(word: str) -> str:
+    return re.sub(r"['’]s?$", "", word)
+
+
+def _names(text: str, *, first_words: bool = False) -> set[str]:
+    """Capitalised words in the text.
+
+    By default the first word of each sentence is skipped, since it is
+    capitalised anyway. With first_words, it is checked too unless it is a
+    common starter like "How" or "Tell".
+    """
     out = set()
     for sentence in re.split(r"(?<=[.?!])\s+", text.strip()):
-        words = _WORD.findall(sentence)
-        out |= {re.sub(r"['’]s$", "", w) for w in words[1:] if any(c.isupper() for c in w)}
+        for i, w in enumerate(_WORD.findall(sentence)):
+            w = _strip_possessive(w)
+            if len(w) < 2 or not any(c.isupper() for c in w):
+                continue
+            if i == 0 and (not first_words or w.lower() in _STARTERS):
+                continue
+            out.add(w)
     return out
 
 
@@ -216,9 +343,12 @@ def _same_word(a: str, b: str) -> bool:
     return common >= max(4, shorter - 1)
 
 
+def _words(text: str) -> set[str]:
+    return {_strip_possessive(w) for w in _WORD.findall(text)}
+
+
 def _known_name(name: str, known_text: str) -> bool:
-    words = {re.sub(r"['’]s$", "", w) for w in _WORD.findall(known_text)}
-    return any(_same_word(name, w) for w in words)
+    return any(_same_word(name, w) for w in _words(known_text))
 
 
 class _Facts:
@@ -241,7 +371,9 @@ class _Facts:
 
 
 def _user_message(setup: SessionSetup, pool: list[BankQuestion], facts: _Facts) -> str:
-    bank = "\n".join(f"{q.id}: {q.text}\n  Strong answer covers: {'; '.join(q.strong_answer)}" for q in pool)
+    # Question texts only: the rubrics stay in the bank, which keeps the
+    # prompt small now that each round has about 30 questions.
+    bank = "\n".join(f"{q.id}: {q.text}" for q in pool)
     return (
         f"Role: {setup.target_role} ({setup.seniority}) at {setup.company}\n"
         f"Round: {setup.round_type.label}, {setup.length_minutes} minutes\n\n"
@@ -249,13 +381,33 @@ def _user_message(setup: SessionSetup, pool: list[BankQuestion], facts: _Facts) 
     )
 
 
+def resume_lines(text: str) -> dict[str, str]:
+    """The resume as numbered lines, R1 to Rn, cut to fit the prompt budget."""
+    out: dict[str, str] = {}
+    used = 0
+    for raw in text.splitlines():
+        line = re.sub(r"\s+", " ", raw).strip()
+        if len(line) < 3:
+            continue
+        if used + len(line) > MAX_RESUME_CHARS:
+            break
+        out[f"R{len(out) + 1}"] = line
+        used += len(line)
+    return out
+
+
+def _resume_message(setup: SessionSetup, lines: dict[str, str]) -> str:
+    numbered = "\n".join(f"{k}: {v}" for k, v in lines.items())
+    return f"Target role: {setup.target_role} ({setup.seniority}) at {setup.company}\n\nResume:\n{numbered}"
+
+
 # --- checking the model's reply ------------------------------------------------------
 
 
-def _problems(draft: _Draft, pool: dict[str, BankQuestion], length: int) -> list[str]:
+def _problems(draft: _Draft, pool: dict[str, BankQuestion], length: int, round_type: RoundType) -> list[str]:
     """Reasons the whole reply is unusable. Empty means it can be used."""
     problems = []
-    low, high = count_range(length)
+    low, high = count_range(length, round_type)
     if not low <= len(draft.questions) <= high:
         problems.append(f"it had {len(draft.questions)} questions, it must have {low} to {high}")
     ids = [q.bank_id for q in draft.questions]
@@ -292,10 +444,33 @@ def _lead_in_problem(q: _DraftQuestion, facts: _Facts, setup: SessionSetup) -> s
     return None
 
 
+def _known_text(setup: SessionSetup) -> str:
+    return " ".join([setup.resume_text or "", setup.company, setup.target_role, setup.seniority])
+
+
+def _resume_problem(q: _ResumeDraftQuestion, lines: dict[str, str], known: str, max_words: int) -> str | None:
+    """Why a question written from the resume breaks a rule, or None if it can stay."""
+    if q.resume_line not in lines:
+        return f"it cited {q.resume_line or 'no line'}, which is not a resume line"
+    if len(q.question.split()) > max_words:
+        return "it was too long"
+    extra = _numbers(q.question) - _numbers(known)
+    if extra:
+        return f"it used a number not in the resume, role or company ({', '.join(sorted(extra))})"
+    unknown = sorted(n for n in _names(q.question, first_words=True) if not _known_name(n, known))
+    if unknown:
+        return f"it used a name not in the resume, role or company ({', '.join(unknown)})"
+    line_words = {w for w in _words(lines[q.resume_line]) if len(w) >= 4 and w.lower() not in _PLAIN}
+    if line_words and not any(_same_word(w, x) for w in _words(q.question) for x in line_words):
+        return f"it does not mention anything from its cited line {q.resume_line}"
+    return None
+
+
 def _build_plan(setup: SessionSetup, draft: _Draft, pool: dict[str, BankQuestion], facts: _Facts,
                 made_by: str, company_note: str | None) -> RoundPlan:
     notes = []
-    minutes = fit_minutes([q.minutes for q in draft.questions], question_minutes(setup.length_minutes))
+    minutes = fit_minutes([q.minutes for q in draft.questions], question_minutes(setup.length_minutes),
+                          min_minutes(setup.round_type))
     questions = []
     for i, (q, mins) in enumerate(zip(draft.questions, minutes), 1):
         original = pool[q.bank_id]
@@ -314,16 +489,66 @@ def _build_plan(setup: SessionSetup, draft: _Draft, pool: dict[str, BankQuestion
                 fact_used = f"{f.text} [{f.source_label}]"
         if lead and lead[-1] not in ".?!":
             lead += "."
-        questions.append(PlannedQuestion(
-            position=i, bank_id=original.id, bank_text=original.text, lead_in=lead,
-            text=f"{lead} {original.text}" if lead else original.text, minutes=mins,
-            rubric=list(original.strong_answer), follow_ups=list(original.follow_ups), fact_used=fact_used,
-        ))
-    return RoundPlan(
-        company=setup.company, role=setup.target_role, seniority=setup.seniority, round_type=setup.round_type,
-        length_minutes=setup.length_minutes, reserve_minutes=reserve_minutes(setup.length_minutes),
-        questions=questions, made_by=made_by, notes=notes, company_note=company_note,
-    )
+        item = _bank_item(original, i, mins)
+        item.lead_in, item.fact_used = lead, fact_used
+        item.text = f"{lead} {original.text}" if lead else original.text
+        questions.append(item)
+    return _new_plan(setup, questions, made_by, notes, company_note)
+
+
+class _ResumeQuestions:
+    """Turns a model reply into checked resume questions, swapping bad ones for bank questions."""
+
+    def __init__(self, setup: SessionSetup, role: RoleBank, lines: dict[str, str], max_words: int):
+        self.setup, self.role, self.lines, self.max_words = setup, role, lines, max_words
+        self.known = _known_text(setup)
+        spare = role.for_round(RoundType.BEHAVIOURAL)
+        random.Random(setup.session_id).shuffle(spare)
+        self.spare_order = spare  # same order for the same session
+
+    def build(self, draft: _ResumeDraft, label: str) -> tuple[list[tuple[PlannedQuestion, float | None]], list[str]]:
+        """Checked questions (minutes still to fit) plus notes on anything replaced."""
+        out, notes, seen = [], [], set()
+        self.spare = list(self.spare_order)
+        for i, q in enumerate(draft.questions, 1):
+            problem = _resume_problem(q, self.lines, self.known, self.max_words)
+            if problem is None and q.question.strip().lower() in seen:
+                problem = "it repeated another question"
+            if problem:
+                spare = self.spare.pop(0)
+                notes.append(f"{label} {i}: {problem}, so it was replaced with {spare.id} from the behavioural bank.")
+                out.append((_bank_item(spare, 0, 0), q.minutes))
+                continue
+            seen.add(q.question.strip().lower())
+            rubric = self.role.resume_question
+            out.append((PlannedQuestion(
+                position=0, bank_id=f"rq-{i:02d}", kind="resume", bank_text=q.question.strip(),
+                text=q.question.strip(), minutes=0, rubric=list(rubric.strong_answer),
+                follow_ups=list(rubric.follow_ups), resume_line=f"{q.resume_line}: {self.lines[q.resume_line]}",
+            ), q.minutes))
+        return out, notes
+
+
+def _finish(setup: SessionSetup, items: list[tuple[PlannedQuestion, float | None]], made_by: str,
+            notes: list[str], fallback: bool = False) -> RoundPlan:
+    """Number the questions, share out the minutes and build the plan."""
+    minutes = fit_minutes([w for _, w in items], question_minutes(setup.length_minutes),
+                          min_minutes(setup.round_type))
+    questions = []
+    for i, ((q, _), mins) in enumerate(zip(items, minutes), 1):
+        q.position, q.minutes = i, mins
+        questions.append(q)
+    return _new_plan(setup, questions, made_by, notes, fallback=fallback)
+
+
+# --- fallbacks -------------------------------------------------------------------------
+
+
+def _openers_only(setup: SessionSetup, role: RoleBank, made_by: str, notes: list[str],
+                  fallback: bool = False) -> RoundPlan:
+    openers = role.for_round(RoundType.SCREENING)[:4]
+    items = [(_bank_item(q, 0, 0, kind="opener"), 1.5 if n == 0 else 1.0) for n, q in enumerate(openers)]
+    return _finish(setup, items, made_by, notes, fallback)
 
 
 def fallback_plan(setup: SessionSetup, bank: QuestionBank, reason: str,
@@ -332,14 +557,23 @@ def fallback_plan(setup: SessionSetup, bank: QuestionBank, reason: str,
 
     The pick is random but repeatable: the same session always gets the same
     questions, which makes a resumed session and the tests predictable.
+    Experience falls back to behavioural questions, screening to the openers.
     """
-    pool = bank.for_round(setup.round_type)
-    n = min(default_count(setup.length_minutes), len(pool))
+    role = bank.role(setup.role_id)
+    note = f"The model could not plan the round ({reason}), so questions come straight from the bank."
+    if setup.round_type == RoundType.SCREENING:
+        return _openers_only(setup, role, "question bank (fallback)", [note], fallback=True)
+    source = RoundType.BEHAVIOURAL if setup.round_type == RoundType.EXPERIENCE else setup.round_type
+    pool = role.for_round(source)
+    n = min(default_count(setup.length_minutes, setup.round_type), len(pool))
     picked = random.Random(setup.session_id).sample(pool, n)
+    if setup.round_type == RoundType.EXPERIENCE:
+        return _finish(setup, [(_bank_item(q, 0, 0), None) for q in picked], "question bank (fallback)",
+                       [note.replace("from the bank", "from the behavioural bank")], fallback=True)
     draft = _Draft(questions=[_DraftQuestion(bank_id=q.id) for q in picked])
     plan = _build_plan(setup, draft, {q.id: q for q in pool}, _Facts([]), "question bank (fallback)", company_note)
     plan.fallback = True
-    plan.notes.append(f"The model could not plan the round ({reason}), so questions come straight from the bank.")
+    plan.notes.append(note)
     return plan
 
 
@@ -362,24 +596,8 @@ def _default_chat_factory():
     return get_chat("planner", json_mode=True)
 
 
-@traceable(name="plan_round")
-def plan_round(setup: SessionSetup, brief: CompanyBrief | None, *, chat_factory=None,
-               bank: QuestionBank | None = None) -> RoundPlan:
-    bank = bank or default_bank()
-    chat_factory = chat_factory or _default_chat_factory
-    facts_list, company_note = _company_facts(brief)
-    facts = _Facts(facts_list)
-    pool_list = bank.for_round(setup.round_type)
-    pool = {q.id: q for q in pool_list}
-    low, high = count_range(setup.length_minutes)
-
-    round_rule = BEHAVIOURAL_RULE if setup.round_type == RoundType.BEHAVIOURAL else ""
-    system = SYSTEM_PROMPT.format(low=low, high=high, max_words=MAX_LEAD_IN_WORDS,
-                                  minutes=question_minutes(setup.length_minutes), round_rule=round_rule)
-    base = [SystemMessage(system), HumanMessage(_user_message(setup, pool_list, facts))]
-    token_log.info("plan prompt ~%d tokens, %d bank questions, %d usable and %d background facts",
-                   _estimate(system + base[1].content), len(pool_list), len(facts.usable), len(facts.background))
-
+def _ask(chat_factory, base: list, build: Callable[[Any, str], tuple[Any, list[str]]]) -> tuple[Any, list[str]]:
+    """Ask the model, with one retry. Returns (result or None, reasons it failed)."""
     chat = chat_factory()
     messages = base
     reasons: list[str] = []
@@ -393,22 +611,133 @@ def plan_round(setup: SessionSetup, brief: CompanyBrief | None, *, chat_factory=
         used = getattr(chat, "last_used", None)
         who = used.label() if used is not None else "model"
         if _was_cut_off(reply):
-            problems = ["it was cut off by the length limit; keep lead-ins short"]
+            problems = ["it was cut off by the length limit; keep it short"]
         else:
             try:
-                draft = _Draft.model_validate(_extract_json(_reply_text(reply)))
-                problems = _problems(draft, pool, setup.length_minutes)
-            except (ValueError, ValidationError):
-                problems = ["it was not valid JSON in the required shape"]
-        if not problems:
-            try:
-                return _build_plan(setup, draft, pool, facts, who, company_note)
-            except ValidationError as exc:
-                problems = [e["msg"] for e in exc.errors()]
+                data = _extract_json(_reply_text(reply))
+            except ValueError:
+                data, problems = None, ["it was not valid JSON in the required shape"]
+            if data is not None:
+                result, problems = build(data, who)
+                if not problems:
+                    return result, reasons
         reasons.append(f"{who}: {'; '.join(problems)}")
         log.warning("plan attempt %d: %s: %s", attempt + 1, who, "; ".join(problems))
         messages = base + [HumanMessage(RETRY_TEXT.format(problems="; ".join(problems)))]
-    return fallback_plan(setup, bank, "; ".join(reasons) or "no reply", company_note)
+    return None, reasons
+
+
+def _errors(exc: ValidationError) -> list[str]:
+    return [e["msg"] for e in exc.errors()]
+
+
+def _plan_bank_round(setup, bank, role, brief, chat_factory) -> RoundPlan:
+    facts_list, company_note = _company_facts(brief)
+    facts = _Facts(facts_list)
+    pool_list = role.for_round(setup.round_type)
+    pool = {q.id: q for q in pool_list}
+    low, high = count_range(setup.length_minutes, setup.round_type)
+
+    round_rule = BEHAVIOURAL_RULE if setup.round_type == RoundType.BEHAVIOURAL else ""
+    system = SYSTEM_PROMPT.format(low=low, high=high, max_words=MAX_LEAD_IN_WORDS,
+                                  minutes=question_minutes(setup.length_minutes), round_rule=round_rule)
+    base = [SystemMessage(system), HumanMessage(_user_message(setup, pool_list, facts))]
+    token_log.info("plan prompt ~%d tokens, %d bank questions, %d usable and %d background facts",
+                   _estimate(system + base[1].content), len(pool_list), len(facts.usable), len(facts.background))
+
+    def build(data, who):
+        try:
+            draft = _Draft.model_validate(data)
+        except ValidationError:
+            return None, ["it was not valid JSON in the required shape"]
+        problems = _problems(draft, pool, setup.length_minutes, setup.round_type)
+        if problems:
+            return None, problems
+        try:
+            return _build_plan(setup, draft, pool, facts, who, company_note), []
+        except ValidationError as exc:
+            return None, _errors(exc)
+
+    plan, reasons = _ask(chat_factory, base, build)
+    return plan or fallback_plan(setup, bank, "; ".join(reasons) or "no reply", company_note)
+
+
+def _plan_experience(setup, bank, role, chat_factory) -> RoundPlan:
+    lines = resume_lines(setup.resume_text)
+    low, high = count_range(setup.length_minutes, RoundType.EXPERIENCE)
+    system = EXPERIENCE_PROMPT.format(low=low, high=high, max_words=MAX_RESUME_QUESTION_WORDS,
+                                      minutes=question_minutes(setup.length_minutes))
+    base = [SystemMessage(system), HumanMessage(_resume_message(setup, lines))]
+    token_log.info("experience prompt ~%d tokens, %d resume lines", _estimate(system + base[1].content), len(lines))
+    checker = _ResumeQuestions(setup, role, lines, MAX_RESUME_QUESTION_WORDS)
+
+    def build(data, who):
+        try:
+            draft = _ResumeDraft.model_validate(data)
+        except ValidationError:
+            return None, ["it was not valid JSON in the required shape"]
+        if not low <= len(draft.questions) <= high:
+            return None, [f"it had {len(draft.questions)} questions, it must have {low} to {high}"]
+        items, notes = checker.build(draft, "Question")
+        try:
+            return _finish(setup, items, who, notes), []
+        except ValidationError as exc:
+            return None, _errors(exc)
+
+    plan, reasons = _ask(chat_factory, base, build)
+    return plan or fallback_plan(setup, bank, "; ".join(reasons) or "no reply")
+
+
+def _plan_screening(setup, bank, role, chat_factory) -> RoundPlan:
+    p_low, p_high = probe_range(setup.length_minutes)
+    if not setup.has_resume:
+        return _openers_only(setup, role, "question bank",
+                             ["No resume was given, so the screening round uses the four openers only."])
+    if p_high <= 0:
+        return _openers_only(setup, role, "question bank",
+                             ["The session is too short for resume probes, so it uses the four openers only."])
+    lines = resume_lines(setup.resume_text)
+    system = SCREENING_PROMPT.format(low=p_low, high=p_high)
+    base = [SystemMessage(system), HumanMessage(_resume_message(setup, lines))]
+    token_log.info("screening prompt ~%d tokens, %d resume lines", _estimate(system + base[1].content), len(lines))
+    checker = _ResumeQuestions(setup, role, lines, 30)
+    openers = role.for_round(RoundType.SCREENING)[:4]
+
+    def build(data, who):
+        try:
+            draft = _ResumeDraft.model_validate(data)
+        except ValidationError:
+            return None, ["it was not valid JSON in the required shape"]
+        if not p_low <= len(draft.questions) <= p_high:
+            return None, [f"it had {len(draft.questions)} probes, it must have {p_low} to {p_high}"]
+        probes, notes = checker.build(draft, "Probe")
+        # Background first, then the probes while the background is fresh,
+        # then the other openers in order.
+        items = [(_bank_item(openers[0], 0, 0, kind="opener"), 1.5)]
+        items += [(q, 1.0) for q, _ in probes]
+        items += [(_bank_item(o, 0, 0, kind="opener"), 1.0) for o in openers[1:]]
+        try:
+            return _finish(setup, items, who, notes), []
+        except ValidationError as exc:
+            return None, _errors(exc)
+
+    plan, reasons = _ask(chat_factory, base, build)
+    return plan or fallback_plan(setup, bank, "; ".join(reasons) or "no reply")
+
+
+@traceable(name="plan_round")
+def plan_round(setup: SessionSetup, brief: CompanyBrief | None, *, chat_factory=None,
+               bank: QuestionBank | None = None) -> RoundPlan:
+    bank = bank or default_bank()
+    chat_factory = chat_factory or _default_chat_factory
+    role = bank.role(setup.role_id)
+    if setup.round_type == RoundType.EXPERIENCE:
+        if not setup.has_resume:
+            raise ResumeRequiredError(RESUME_REQUIRED)
+        return _plan_experience(setup, bank, role, chat_factory)
+    if setup.round_type == RoundType.SCREENING:
+        return _plan_screening(setup, bank, role, chat_factory)
+    return _plan_bank_round(setup, bank, role, brief, chat_factory)
 
 
 def planner_node(state: dict[str, Any]) -> dict[str, Any]:
@@ -425,18 +754,25 @@ def planner_node(state: dict[str, Any]) -> dict[str, Any]:
 def format_plan(plan: RoundPlan) -> str:
     q_minutes = plan.total_minutes - plan.reserve_minutes
     with_lead = sum(1 for q in plan.questions if q.has_lead_in)
+    from_resume = sum(1 for q in plan.questions if q.kind == "resume")
+    extra = f"{with_lead} with a company lead-in"
+    if plan.round_type in (RoundType.EXPERIENCE, RoundType.SCREENING):
+        extra = f"{from_resume} written from the resume"
     lines = [
         f"Round plan: {plan.round_type.label}, {plan.length_minutes} minutes "
         f"({plan.role}, {plan.seniority} at {plan.company})",
-        f"Made by {plan.made_by}. {len(plan.questions)} questions ({with_lead} with a company lead-in), "
+        f"Made by {plan.made_by}. {len(plan.questions)} questions ({extra}), "
         f"{q_minutes} minutes of questions plus {plan.reserve_minutes} for the intro and wrap-up.",
     ]
     if plan.company_note:
         lines += ["", plan.company_note, "The round uses general questions for the role."]
     for q in plan.questions:
-        lines += ["", f"{q.position}. [{q.minutes} min] ({q.bank_id}) {q.text}"]
+        tag = {"bank": q.bank_id, "opener": f"{q.bank_id}, opener", "resume": f"{q.bank_id}, from the resume"}[q.kind]
+        lines += ["", f"{q.position}. [{q.minutes} min] ({tag}) {q.text}"]
         if q.lead_in:
             lines.append(f"   Lead-in fact: {q.fact_used}")
+        if q.resume_line:
+            lines.append(f"   Resume line {q.resume_line}")
         lines.append("   Strong answer covers:")
         lines += [f"     - {p}" for p in q.rubric]
         lines.append("   Example follow-ups: " + " | ".join(q.follow_ups))

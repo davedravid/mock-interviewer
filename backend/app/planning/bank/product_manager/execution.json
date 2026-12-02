@@ -1,0 +1,428 @@
+{
+  "questions": [
+    {
+      "id": "ex-01",
+      "text": "You have two weeks until launch and the team just found a serious bug in a core flow. What do you do?",
+      "strong_answer": [
+        "Understands how serious the bug is and how many users it affects",
+        "Lays out options like fix, cut scope, delay or launch to fewer users",
+        "Involves the right people and makes a clear call",
+        "Communicates the decision and the reason to stakeholders"
+      ],
+      "follow_ups": [
+        "Who makes the final call on delaying?",
+        "What would you tell sales if the date moves?",
+        "How would you stop this from happening next time?"
+      ]
+    },
+    {
+      "id": "ex-02",
+      "text": "How do you decide what goes into the next sprint when sales, support and leadership all want different things?",
+      "strong_answer": [
+        "Uses a clear way to compare requests, such as impact against effort",
+        "Ties choices back to team goals instead of who shouts loudest",
+        "Makes trade-offs visible to everyone who asked",
+        "Keeps some room for urgent issues and tech debt"
+      ],
+      "follow_ups": [
+        "What if leadership overrides your choice?",
+        "How do you tell support their request is not in?"
+      ]
+    },
+    {
+      "id": "ex-03",
+      "text": "A key metric dropped the day after your release. Walk me through your first hour.",
+      "strong_answer": [
+        "Confirms the drop is real and not a data problem",
+        "Checks whether the release caused it, for example by comparing users who did and did not get it",
+        "Decides quickly whether to roll back or switch off a flag",
+        "Keeps the right people informed while investigating"
+      ],
+      "follow_ups": [
+        "What would make you roll back straight away?",
+        "Who would you call first, and why?",
+        "What would you write in the incident note?"
+      ]
+    },
+    {
+      "id": "ex-04",
+      "text": "How would you plan the rollout of a change to how existing users pay?",
+      "strong_answer": [
+        "Identifies who is affected and how much",
+        "Plans clear communication well before the change",
+        "Rolls out in stages with a way to pause or roll back",
+        "Watches metrics like failed payments, churn and support tickets"
+      ],
+      "follow_ups": [
+        "What would make you pause the rollout?",
+        "How would you handle users who are angry about it?"
+      ]
+    },
+    {
+      "id": "ex-05",
+      "text": "Your team keeps missing its estimates. How would you find out why and fix it?",
+      "strong_answer": [
+        "Looks at past work to find patterns instead of guessing",
+        "Separates causes like unclear specs, hidden work, interruptions or dependencies",
+        "Works with the team on fixes instead of pushing harder",
+        "Tracks whether the change works over the next few cycles"
+      ],
+      "follow_ups": [
+        "What if leadership wants fixed dates anyway?",
+        "How do you handle one person who is always late?",
+        "What would you change in how specs are written?"
+      ]
+    },
+    {
+      "id": "ex-06",
+      "text": "What are the first things you would put on a launch checklist for a new mobile feature, and why?",
+      "strong_answer": [
+        "Covers quality, such as testing on real devices and older app versions",
+        "Covers tracking, so the team can measure the launch",
+        "Covers support and communication, like help docs and team briefings",
+        "Covers a way to switch the feature off or roll back"
+      ],
+      "follow_ups": [
+        "Which item do teams forget most often?",
+        "How would the checklist change for a web launch?"
+      ]
+    },
+    {
+      "id": "ex-07",
+      "text": "Two teams depend on each other and both are blocked. How do you get things moving?",
+      "strong_answer": [
+        "Gets both teams to agree on what exactly is blocking each side",
+        "Finds the smallest step that unblocks one of them",
+        "Escalates with a clear ask if the teams cannot agree",
+        "Sets up a way to stop it happening again"
+      ],
+      "follow_ups": [
+        "What if the other team has different priorities?",
+        "When would you escalate, and to whom?",
+        "How do you avoid blaming the other team?"
+      ]
+    },
+    {
+      "id": "ex-08",
+      "text": "How would you run the first 30 days after launching a new product to know if it is working?",
+      "strong_answer": [
+        "Sets clear success and failure signals before launch",
+        "Combines numbers with direct feedback from users",
+        "Has a regular rhythm for reviewing and deciding",
+        "Plans what to do in each case: double down, fix or stop"
+      ],
+      "follow_ups": [
+        "What would make you call it a failure after 30 days?",
+        "How would you share progress with leadership?"
+      ]
+    },
+    {
+      "id": "ex-09",
+      "text": "What goes into a good product requirements document, and how do you write one?",
+      "strong_answer": [
+        "Starts with the problem, the users and the goal",
+        "Includes scope, what is out of scope and success metrics",
+        "Keeps it short and updated as decisions change",
+        "Writes it with engineering and design, not for them"
+      ],
+      "follow_ups": [
+        "How detailed should it be?",
+        "How do you know people actually read it?"
+      ]
+    },
+    {
+      "id": "ex-10",
+      "text": "How do you decide what to cut when a project is running late?",
+      "strong_answer": [
+        "Goes back to the goal and the must-have user value",
+        "Separates must-haves from nice-to-haves with the team",
+        "Considers the cost of delay against the cost of cutting",
+        "Communicates the trade-off clearly"
+      ],
+      "follow_ups": [
+        "Who has the final say?",
+        "What would you never cut?"
+      ]
+    },
+    {
+      "id": "ex-11",
+      "text": "Walk me through how you run sprint planning with your team.",
+      "strong_answer": [
+        "Comes prepared with priorities and clear tickets",
+        "Lets the team estimate and commit",
+        "Leaves room for bugs and surprises",
+        "Makes sure everyone leaves knowing the sprint goal"
+      ],
+      "follow_ups": [
+        "What do you do when the team cannot fit everything?",
+        "How do you handle a sprint that keeps changing?"
+      ]
+    },
+    {
+      "id": "ex-12",
+      "text": "You launched a feature and support tickets doubled. What do you do on the first day?",
+      "strong_answer": [
+        "Reads the tickets to find the main problems",
+        "Decides quickly whether to roll back, fix or explain",
+        "Works with support on replies and updates",
+        "Tracks whether ticket numbers come down"
+      ],
+      "follow_ups": [
+        "When would you roll back?",
+        "How would you prevent this next time?"
+      ]
+    },
+    {
+      "id": "ex-13",
+      "text": "How do you make sure engineers and designers understand why a feature matters?",
+      "strong_answer": [
+        "Shares the user problem and evidence, not only the solution",
+        "Involves them early in discovery",
+        "Connects the work to goals and results",
+        "Shares outcomes after launch"
+      ],
+      "follow_ups": [
+        "What if an engineer thinks the feature is pointless?",
+        "How do you share user research with the team?"
+      ]
+    },
+    {
+      "id": "ex-14",
+      "text": "How would you prioritise a backlog of 50 feature requests?",
+      "strong_answer": [
+        "Groups requests by the underlying problem",
+        "Uses a clear way to compare value and effort",
+        "Ties choices to the team's goals",
+        "Explains decisions to the people who asked"
+      ],
+      "follow_ups": [
+        "What would you do with the requests you never build?",
+        "How often would you revisit the order?"
+      ]
+    },
+    {
+      "id": "ex-15",
+      "text": "The CEO sends an urgent request in the middle of a sprint. How do you handle it?",
+      "strong_answer": [
+        "Understands the request and how urgent it really is",
+        "Shows the trade-off of what would be delayed",
+        "Makes a decision with the CEO, not around them",
+        "Protects the team from constant changes"
+      ],
+      "follow_ups": [
+        "What if this happens every week?",
+        "How do you say no to the CEO?"
+      ]
+    },
+    {
+      "id": "ex-16",
+      "text": "How would you plan moving all users from an old system to a new one?",
+      "strong_answer": [
+        "Understands which users and data are affected",
+        "Plans the move in stages with a way back",
+        "Tests with a small group first",
+        "Communicates with users and support before and during the move"
+      ],
+      "follow_ups": [
+        "What would make you stop the migration?",
+        "How would you handle users who refuse to move?"
+      ]
+    },
+    {
+      "id": "ex-17",
+      "text": "Your engineering lead says a feature will take three times longer than you expected. What do you do?",
+      "strong_answer": [
+        "Asks questions to understand where the effort comes from",
+        "Looks for a smaller version that still delivers the value",
+        "Considers whether the feature is still worth it",
+        "Agrees a plan and communicates it"
+      ],
+      "follow_ups": [
+        "What if you think the estimate is padded?",
+        "How would you explain the delay to stakeholders?"
+      ]
+    },
+    {
+      "id": "ex-18",
+      "text": "How would you track progress on a project that involves many teams?",
+      "strong_answer": [
+        "Sets clear milestones and owners for each team",
+        "Makes dependencies visible",
+        "Uses a simple regular check-in instead of many meetings",
+        "Escalates risks early"
+      ],
+      "follow_ups": [
+        "What tool or format would you use?",
+        "How do you handle a team that keeps missing milestones?"
+      ]
+    },
+    {
+      "id": "ex-19",
+      "text": "How would you run a beta programme for a new feature?",
+      "strong_answer": [
+        "Picks the right beta users and how many",
+        "Defines what you want to learn before starting",
+        "Sets up feedback channels and tracking",
+        "Decides in advance what results mean go or no-go"
+      ],
+      "follow_ups": [
+        "How would you find beta users?",
+        "How long would the beta last?"
+      ]
+    },
+    {
+      "id": "ex-20",
+      "text": "How do you decide when a feature is ready to ship?",
+      "strong_answer": [
+        "Checks it solves the user problem it was meant to solve",
+        "Confirms quality, tracking and support are ready",
+        "Considers the risk and the ability to roll back",
+        "Agrees the decision with the team"
+      ],
+      "follow_ups": [
+        "Have you ever shipped something that was not ready?",
+        "What is your minimum bar?"
+      ]
+    },
+    {
+      "id": "ex-21",
+      "text": "A project your team depends on will be a month late. How do you adjust?",
+      "strong_answer": [
+        "Understands the new date and how certain it is",
+        "Looks for work the team can do in the meantime or a workaround",
+        "Updates the plan and the stakeholders",
+        "Considers whether the launch should change"
+      ],
+      "follow_ups": [
+        "Would you ever build the dependency yourselves?",
+        "How do you keep your team motivated?"
+      ]
+    },
+    {
+      "id": "ex-22",
+      "text": "How would you organise the work for a product that must launch in three countries at once?",
+      "strong_answer": [
+        "Identifies what is shared and what is local in each country",
+        "Sets up clear owners for local needs like language, payments and rules",
+        "Plans a timeline with checkpoints for each country",
+        "Has a fallback if one country is not ready"
+      ],
+      "follow_ups": [
+        "Would you ever launch one country first instead?",
+        "How would you handle different rules in each country?"
+      ]
+    },
+    {
+      "id": "ex-23",
+      "text": "How do you balance fixing technical debt against building new features?",
+      "strong_answer": [
+        "Understands how the debt slows the team or risks users",
+        "Makes the cost of debt visible in terms others understand",
+        "Uses a clear rule or share of time for debt",
+        "Gives an example of the trade-off"
+      ],
+      "follow_ups": [
+        "How do you convince leadership to spend time on debt?",
+        "When would you stop all features to fix debt?"
+      ]
+    },
+    {
+      "id": "ex-24",
+      "text": "A data privacy problem is found in a feature after launch. How do you handle it?",
+      "strong_answer": [
+        "Acts quickly to stop further harm",
+        "Involves legal, security and leadership straight away",
+        "Understands who was affected and how",
+        "Plans communication and a permanent fix"
+      ],
+      "follow_ups": [
+        "When would you tell users?",
+        "What would you change in how features are reviewed?"
+      ]
+    },
+    {
+      "id": "ex-25",
+      "text": "How do you collect and act on feedback after a release?",
+      "strong_answer": [
+        "Uses several sources, like analytics, support and user conversations",
+        "Looks for patterns instead of reacting to single comments",
+        "Decides what to change and what to ignore",
+        "Closes the loop with users and the team"
+      ],
+      "follow_ups": [
+        "How do you handle loud feedback from one big customer?",
+        "How fast should you react?"
+      ]
+    },
+    {
+      "id": "ex-26",
+      "text": "How would you set your team's goals for the next quarter?",
+      "strong_answer": [
+        "Starts from company goals and what the team learned last quarter",
+        "Picks a few clear outcomes instead of many tasks",
+        "Involves the team in setting them",
+        "Defines how progress will be tracked"
+      ],
+      "follow_ups": [
+        "How many goals is too many?",
+        "What do you do with a goal that is clearly failing mid-quarter?"
+      ]
+    },
+    {
+      "id": "ex-27",
+      "text": "How do you keep stakeholders updated without too many meetings?",
+      "strong_answer": [
+        "Uses a regular written update with a clear format",
+        "Adjusts detail to what each stakeholder needs",
+        "Raises risks early instead of hiding them",
+        "Keeps meetings for decisions, not status"
+      ],
+      "follow_ups": [
+        "What goes into your update?",
+        "How do you handle a stakeholder who wants more meetings?"
+      ]
+    },
+    {
+      "id": "ex-28",
+      "text": "Users love a feature, but it costs too much to run. What do you do?",
+      "strong_answer": [
+        "Understands the cost and the value in numbers",
+        "Looks for ways to cut cost without losing what users love",
+        "Considers pricing or limits",
+        "Makes a decision and plans how to communicate it"
+      ],
+      "follow_ups": [
+        "Would you ever remove it?",
+        "How would you test a limit?"
+      ]
+    },
+    {
+      "id": "ex-29",
+      "text": "How would you test and roll out a change to the AI model inside your product?",
+      "strong_answer": [
+        "Tests the new model on a fixed set of real examples before release",
+        "Compares quality, speed and cost with the current model",
+        "Rolls out gradually with a way to switch back",
+        "Watches user signals and errors after release"
+      ],
+      "follow_ups": [
+        "What would make you roll back?",
+        "How would you build the test examples?"
+      ]
+    },
+    {
+      "id": "ex-30",
+      "text": "A feature you launched has low adoption after a month. What do you do?",
+      "strong_answer": [
+        "Checks whether users know about it and can find it",
+        "Looks at whether the people who use it get value",
+        "Decides between improving, promoting or removing it",
+        "Sets a clear deadline for the decision"
+      ],
+      "follow_ups": [
+        "How would you know if the problem is discovery or value?",
+        "What would make you remove it?"
+      ]
+    }
+  ]
+}

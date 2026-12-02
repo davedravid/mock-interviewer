@@ -24,6 +24,7 @@ from app.research.brief import BriefPart, CompanyBrief, Fact
 from app.session.setup import SessionSetup
 
 BANK = load_bank()
+PM = BANK.role("product_manager")
 
 
 def setup(minutes=30, round_type="product_sense", session_id="session-1"):
@@ -204,12 +205,12 @@ def test_fallback_is_the_same_for_the_same_session():
 
 def test_lead_in_goes_before_the_unchanged_bank_question():
     question, _ = with_lead("Acme processes 200 million payments a year.")
-    bank_text = BANK.get("ps-08").text
+    bank_text = PM.get("ps-08").text
     assert question.bank_text == bank_text
     assert question.lead_in == "Acme processes 200 million payments a year."
     assert question.text == f"Acme processes 200 million payments a year. {bank_text}"
     assert question.fact_used == "Acme processes 200 million payments a year. [reputable]"
-    assert question.rubric == BANK.get("ps-08").strong_answer
+    assert question.rubric == PM.get("ps-08").strong_answer
 
 
 def test_lead_in_without_a_full_stop_gets_one():
@@ -232,7 +233,7 @@ def test_lead_in_without_a_full_stop_gets_one():
 def test_bad_lead_in_is_dropped_and_the_bank_question_stays(lead_in, fact_used, reason):
     question, plan = with_lead(lead_in, fact_used)
     assert question.lead_in is None
-    assert question.text == BANK.get("ps-08").text
+    assert question.text == PM.get("ps-08").text
     assert reason in plan.notes[0]
 
 
@@ -264,7 +265,7 @@ def test_behavioural_questions_never_get_a_lead_in():
     reply = {"questions": [q("bh-04", "Acme launched Acme Payouts in 2026.", "F1"),
                            q("bh-01"), q("bh-02"), q("bh-03"), q("bh-05")]}
     plan, chat = run(reply, setup(round_type="behavioural"))
-    assert plan.questions[0].text == BANK.get("bh-04").text
+    assert plan.questions[0].text == PM.get("bh-04").text
     assert not any(x.has_lead_in for x in plan.questions)
     assert "behavioural round" in chat.calls[0][0].content
 
@@ -278,9 +279,12 @@ def test_prompt_separates_usable_and_background_facts():
     assert "B1 Acme is rumoured to be building a credit card." in background
 
 
-def test_prompt_shows_the_fixed_rubric_and_the_lead_in_rules():
+def test_prompt_lists_question_texts_only_and_the_lead_in_rules():
     _, chat = run(GOOD)
-    assert "Strong answer covers: Names a specific user group" in chat.calls[0][1].content
+    user = chat.calls[0][1].content
+    assert f"ps-01: {PM.get('ps-01').text}" in user
+    assert "Strong answer covers" not in user  # rubrics stay in the bank, the prompt stays small
+    assert user.count("\nps-") == 30
     system = chat.calls[0][0].content
     assert "Never change a bank question" in system
     assert "Never say the company wants, plans or will do anything" in system
@@ -289,8 +293,8 @@ def test_prompt_shows_the_fixed_rubric_and_the_lead_in_rules():
 def test_extra_fields_from_the_model_are_ignored():
     reply = {"questions": [{**q("ps-01"), "text": "A reworded question.", "rubric": ["made up"]}, *GOOD["questions"][1:]]}
     plan, _ = run(reply)
-    assert plan.questions[0].text == BANK.get("ps-01").text
-    assert plan.questions[0].rubric == BANK.get("ps-01").strong_answer
+    assert plan.questions[0].text == PM.get("ps-01").text
+    assert plan.questions[0].rubric == PM.get("ps-01").strong_answer
 
 
 # --- no research and wrong company ----------------------------------------------------------

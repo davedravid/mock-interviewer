@@ -1,0 +1,427 @@
+{
+  "questions": [
+    {
+      "id": "ps-01",
+      "text": "Pick a product you use every week that frustrates you. How would you redesign one part of it, and for whom?",
+      "strong_answer": [
+        "Names a specific user group and what they are trying to get done",
+        "Finds the root cause of the frustration, not just the symptom",
+        "Weighs two or three options and picks one with a clear reason",
+        "Says how they would know the redesign worked"
+      ],
+      "follow_ups": [
+        "Why that user group and not another one?",
+        "If engineering gave you half the time, what would you cut?",
+        "What could go wrong after launch?"
+      ]
+    },
+    {
+      "id": "ps-02",
+      "text": "Design a product that helps first-time voters in a large city find out where and how to vote.",
+      "strong_answer": [
+        "Breaks first-time voters into groups with different needs",
+        "Maps the journey from not knowing anything to casting a vote",
+        "Focuses the first version on the biggest drop-off point",
+        "Thinks about trust, accuracy of information and access for people offline"
+      ],
+      "follow_ups": [
+        "How would you reach people who do not use smartphones?",
+        "How do you keep the information accurate on election day?"
+      ]
+    },
+    {
+      "id": "ps-03",
+      "text": "A small grocery store owner wants software to cut food waste. What would you build first, and why?",
+      "strong_answer": [
+        "Understands why waste happens, such as over-ordering, poor tracking or short shelf life",
+        "Considers how much time and tech comfort the owner really has",
+        "Picks a narrow first version that saves money quickly",
+        "Defines a simple way to measure waste before and after"
+      ],
+      "follow_ups": [
+        "How would you get the owner to actually use it every day?",
+        "What would you build second?",
+        "How would this change for a chain of 200 stores?"
+      ]
+    },
+    {
+      "id": "ps-04",
+      "text": "How would you improve the experience of waiting for a delayed train or flight?",
+      "strong_answer": [
+        "Separates different travellers, like commuters, families and business travellers",
+        "Spots the real pain, such as uncertainty, boredom or missed connections",
+        "Proposes ideas that the operator could realistically ship",
+        "Prioritises one idea and explains the trade-off"
+      ],
+      "follow_ups": [
+        "Which of these would the operator pay for, and why?",
+        "How would you measure whether waiting felt better?"
+      ]
+    },
+    {
+      "id": "ps-05",
+      "text": "Design a feature that helps people who work from home keep a healthy daily routine.",
+      "strong_answer": [
+        "Defines what healthy routine means for a specific user group",
+        "Explains why existing tools or habits fail them",
+        "Designs something that fits into the workday without nagging",
+        "Thinks about privacy and how users stay motivated over weeks, not days"
+      ],
+      "follow_ups": [
+        "Why would someone still use this after the first month?",
+        "What would you leave out of the first version?",
+        "How would you know it is helping and not just being opened?"
+      ]
+    },
+    {
+      "id": "ps-06",
+      "text": "You own a video streaming app. Users say they spend more time choosing what to watch than watching. What do you do?",
+      "strong_answer": [
+        "Checks the problem with data, like browse time before playback and abandoned sessions",
+        "Separates causes such as too much choice, poor recommendations or unclear titles",
+        "Suggests solutions matched to each cause and picks one to test",
+        "Names the metric that would show the problem is shrinking"
+      ],
+      "follow_ups": [
+        "What if the fix increases watch time but lowers satisfaction?",
+        "How would you handle a household that shares one profile?"
+      ]
+    },
+    {
+      "id": "ps-07",
+      "text": "Design a product for elderly parents who live alone, used together with their adult children who live in another city.",
+      "strong_answer": [
+        "Treats the parent and the child as two users with different needs",
+        "Respects the dignity and privacy of the parent",
+        "Focuses on a few moments that matter, like health, safety or staying in touch",
+        "Keeps the parent side very simple to use"
+      ],
+      "follow_ups": [
+        "What if the parent does not want to be monitored?",
+        "Who pays for this, and does that change the design?",
+        "What is the riskiest assumption here?"
+      ]
+    },
+    {
+      "id": "ps-08",
+      "text": "Your company wants to add an AI voice assistant to an existing product. How would you decide where it actually helps users?",
+      "strong_answer": [
+        "Starts from user tasks where speaking is faster or easier than tapping or typing",
+        "Rules out places where voice adds friction or privacy worries",
+        "Plans for mistakes, like misheard words and how users recover",
+        "Proposes a small first use case and how to measure it"
+      ],
+      "follow_ups": [
+        "How would you handle accents and noisy places?",
+        "What would make you remove the feature after launch?"
+      ]
+    },
+    {
+      "id": "ps-09",
+      "text": "Design a product that helps small restaurants cut down on no-shows for table bookings.",
+      "strong_answer": [
+        "Understands why guests do not show up and what it costs the restaurant",
+        "Balances the needs of the restaurant and the guest, so the fix does not drive guests away",
+        "Picks one simple first version and says how to measure fewer no-shows"
+      ],
+      "follow_ups": [
+        "Would you charge guests a deposit? Why or why not?",
+        "How would this work for a restaurant with no tech staff?"
+      ]
+    },
+    {
+      "id": "ps-10",
+      "text": "How would you design software that helps a new employee get productive in their first month at a 500-person company?",
+      "strong_answer": [
+        "Identifies the main users: the new hire, the manager and HR",
+        "Finds the moments where new hires get stuck or feel lost",
+        "Proposes a focused first version instead of a full HR system",
+        "Defines what productive means and how to measure it"
+      ],
+      "follow_ups": [
+        "What would the manager see?",
+        "How would this change for a fully remote company?"
+      ]
+    },
+    {
+      "id": "ps-11",
+      "text": "Design a feature for a ride-hailing app that makes late-night trips feel safer.",
+      "strong_answer": [
+        "Separates feeling safe from being safe and addresses both",
+        "Thinks about riders and drivers, not only riders",
+        "Weighs privacy and false alarms against safety",
+        "Picks one feature to ship first with a clear reason"
+      ],
+      "follow_ups": [
+        "How would you know the feature made people feel safer?",
+        "What could go wrong if the feature is misused?"
+      ]
+    },
+    {
+      "id": "ps-12",
+      "text": "What is a product you think is really well designed, and what makes it work?",
+      "strong_answer": [
+        "Picks a specific product and a specific user",
+        "Explains the design choices that make it work, not just that it is nice",
+        "Mentions a trade-off the product made",
+        "Suggests one thing they would still improve"
+      ],
+      "follow_ups": [
+        "Who is this product not good for?",
+        "How would you measure that it works well?"
+      ]
+    },
+    {
+      "id": "ps-13",
+      "text": "Design a learning app for adults who want to learn a new language in ten minutes a day.",
+      "strong_answer": [
+        "Defines the learner and their real goal, like travel, work or family",
+        "Designs for short sessions and real progress, not only streaks",
+        "Thinks about motivation after the first few weeks",
+        "Explains how progress would be measured"
+      ],
+      "follow_ups": [
+        "What would make someone quit after two weeks?",
+        "How would you test whether people actually learn?"
+      ]
+    },
+    {
+      "id": "ps-14",
+      "text": "How would you use a phone app to help small farmers get a fair price for their crop?",
+      "strong_answer": [
+        "Understands why farmers get a low price today, such as few buyers or no price information",
+        "Designs for low connectivity, basic phones and local languages",
+        "Considers trust between farmers and buyers",
+        "Picks a narrow first version and a way to measure better prices"
+      ],
+      "follow_ups": [
+        "How would you reach farmers who do not use apps?",
+        "Who pays for this product?"
+      ]
+    },
+    {
+      "id": "ps-15",
+      "text": "Design a product for people who share a flat to split bills and chores fairly.",
+      "strong_answer": [
+        "Identifies the real source of conflict, like unclear rules or uneven effort",
+        "Keeps the product light enough that everyone actually uses it",
+        "Handles awkward moments like reminders and late payers",
+        "Says how they would know it reduced conflict"
+      ],
+      "follow_ups": [
+        "What if one flatmate refuses to use it?",
+        "Would you ever add payments inside the app?"
+      ]
+    },
+    {
+      "id": "ps-16",
+      "text": "You are the PM for a podcast app. How would you help new listeners find their first favourite show?",
+      "strong_answer": [
+        "Understands why new listeners struggle to find shows",
+        "Uses what little the app knows about a new user in a smart way",
+        "Proposes a discovery experience and a way to test it",
+        "Defines success as listeners who come back, not just plays"
+      ],
+      "follow_ups": [
+        "What would you show someone who skips every question at sign-up?",
+        "How would you avoid only recommending the most popular shows?"
+      ]
+    },
+    {
+      "id": "ps-17",
+      "text": "Design an experience that helps parents keep track of how their child is doing at school.",
+      "strong_answer": [
+        "Separates the needs of parents, teachers and the child",
+        "Avoids adding a heavy load on teachers",
+        "Focuses on information that helps parents act, not just more data",
+        "Thinks about privacy and how the child feels about it"
+      ],
+      "follow_ups": [
+        "Why would a busy teacher use this?",
+        "What would you leave out on purpose?"
+      ]
+    },
+    {
+      "id": "ps-18",
+      "text": "How would you redesign the experience of returning an online purchase?",
+      "strong_answer": [
+        "Maps the return journey and finds the most painful steps",
+        "Balances customer ease against cost and fraud for the seller",
+        "Proposes improvements for the most common return reasons",
+        "Names metrics for both customer experience and cost"
+      ],
+      "follow_ups": [
+        "Could you reduce returns instead of making them easier?",
+        "How would this change for very cheap items?"
+      ]
+    },
+    {
+      "id": "ps-19",
+      "text": "Design a product that helps freelancers get paid on time.",
+      "strong_answer": [
+        "Understands why payments are late, from both the freelancer and the client side",
+        "Keeps the client experience easy so they are not put off",
+        "Proposes a first version that changes payment behaviour",
+        "Says how to measure fewer late payments"
+      ],
+      "follow_ups": [
+        "How do you make money from this?",
+        "What if the client is a large company with slow processes?"
+      ]
+    },
+    {
+      "id": "ps-20",
+      "text": "A hospital wants to cut waiting time in its outpatient department. What product would you design?",
+      "strong_answer": [
+        "Finds where the waiting really comes from before designing anything",
+        "Considers patients, doctors, nurses and front desk staff",
+        "Designs something that works for patients with low tech comfort",
+        "Defines how waiting time and patient experience will be measured"
+      ],
+      "follow_ups": [
+        "What if the real problem is too few doctors?",
+        "How would you roll this out without disrupting the hospital?"
+      ]
+    },
+    {
+      "id": "ps-21",
+      "text": "How would you design search for a large online marketplace where buyers type in several languages and spellings?",
+      "strong_answer": [
+        "Understands the kinds of queries buyers actually type",
+        "Thinks about spelling mistakes, mixed languages and local words",
+        "Explains how they would judge whether results are good",
+        "Picks a first improvement and a way to test it"
+      ],
+      "follow_ups": [
+        "What would you do when a search returns nothing?",
+        "How would you know search got better?"
+      ]
+    },
+    {
+      "id": "ps-22",
+      "text": "Design a product that helps people stick to a monthly budget.",
+      "strong_answer": [
+        "Defines a clear target user and why budgets usually fail for them",
+        "Designs for real behaviour, not ideal behaviour",
+        "Keeps the effort to set up and use it very low",
+        "Explains how success would be measured over months"
+      ],
+      "follow_ups": [
+        "Why would someone open this app after the first week?",
+        "How do you handle cash spending?"
+      ]
+    },
+    {
+      "id": "ps-23",
+      "text": "How would you make a banking app easy to use for someone who cannot read well?",
+      "strong_answer": [
+        "Understands what these users need to do in a bank app",
+        "Uses voice, icons and simple flows instead of text-heavy screens",
+        "Thinks about safety, so the user is not tricked or makes costly mistakes",
+        "Plans how to test with real users"
+      ],
+      "follow_ups": [
+        "How would you confirm a payment without text?",
+        "What could go wrong with voice?"
+      ]
+    },
+    {
+      "id": "ps-24",
+      "text": "Design a feature for a video meeting product that makes large meetings less tiring.",
+      "strong_answer": [
+        "Explains what makes large meetings tiring",
+        "Considers the host, speakers and quiet attendees",
+        "Proposes a feature and a clear trade-off it makes",
+        "Says how they would measure less tiring meetings"
+      ],
+      "follow_ups": [
+        "How would you test this without asking people how tired they are?",
+        "What would hosts dislike about your idea?"
+      ]
+    },
+    {
+      "id": "ps-25",
+      "text": "You are building a product that lets small shop owners accept digital payments. What goes into the first version?",
+      "strong_answer": [
+        "Understands the shop owner, their daily routine and what they fear",
+        "Keeps set-up and daily use very simple",
+        "Covers trust topics like settlement time and fees",
+        "Cuts scope to the few features that matter at launch"
+      ],
+      "follow_ups": [
+        "What would make a shop owner stop using it?",
+        "What would you add in the second version?"
+      ]
+    },
+    {
+      "id": "ps-26",
+      "text": "How would you improve a music streaming app for people who listen while driving?",
+      "strong_answer": [
+        "Puts safety first and keeps interactions minimal",
+        "Understands what drivers want, like control without looking",
+        "Considers voice, car systems and poor network",
+        "Picks one improvement and explains how to measure it"
+      ],
+      "follow_ups": [
+        "How would you test this safely?",
+        "What would you not allow while driving?"
+      ]
+    },
+    {
+      "id": "ps-27",
+      "text": "Design a product for a city to help residents report and track local problems like potholes.",
+      "strong_answer": [
+        "Considers both residents and the city staff who fix problems",
+        "Designs a reporting flow that is quick and avoids duplicates",
+        "Keeps residents informed so they trust the system",
+        "Defines success as problems fixed faster, not reports filed"
+      ],
+      "follow_ups": [
+        "Why would residents keep reporting if nothing gets fixed?",
+        "How would the city decide what to fix first?"
+      ]
+    },
+    {
+      "id": "ps-28",
+      "text": "How would you decide which features go into the free plan and which into the paid plan of a design tool?",
+      "strong_answer": [
+        "Thinks about who the free users are and what they need to get value",
+        "Puts features in the paid plan that matter to people who make money from the tool",
+        "Considers how free users grow into paying ones",
+        "Says how they would test and adjust the split"
+      ],
+      "follow_ups": [
+        "What if free users complain that a feature moved to paid?",
+        "How would you measure that the split works?"
+      ]
+    },
+    {
+      "id": "ps-29",
+      "text": "Design an AI feature that helps support agents answer customer emails faster without hurting quality.",
+      "strong_answer": [
+        "Understands where agents spend most of their time today",
+        "Keeps the agent in control, for example by suggesting rather than sending",
+        "Plans for wrong or made-up answers",
+        "Measures speed and quality together"
+      ],
+      "follow_ups": [
+        "How would you know answer quality did not drop?",
+        "When would you let the AI reply without an agent?"
+      ]
+    },
+    {
+      "id": "ps-30",
+      "text": "What product would you build to help people find local events to go to this weekend?",
+      "strong_answer": [
+        "Picks a clear user, like newcomers to a city or parents",
+        "Solves the real problem, such as too little information or too much noise",
+        "Thinks about where event data comes from and how fresh it is",
+        "Defines success as people actually attending events"
+      ],
+      "follow_ups": [
+        "How would you get event organisers to list events?",
+        "How would you make money?"
+      ]
+    }
+  ]
+}
