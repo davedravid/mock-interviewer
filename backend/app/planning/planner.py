@@ -1,16 +1,19 @@
-"""The round planner: picks and adapts questions for one interview round.
+"""The round planner: picks questions for one interview round and ties them to the company.
 
 Input: the SessionSetup and the company brief. Output: a RoundPlan with the
 questions in order, minutes for each and the rubric points the grader will
 use later.
 
 How it stays safe:
-- The model only picks from the question bank (by id) and may reword a
-  question for the company. It never writes the rubric: that is copied from
-  the bank, so grading stays consistent.
-- Only official, reputable or corroborated facts may appear inside a
-  question. Unverified facts are shown as background only. Code checks each
-  adapted question and puts it back to the bank wording if it breaks the rule.
+- The model only picks from the question bank (by id). It never rewrites a
+  question. To tie a question to the company it may add a lead-in: one
+  sentence stating one trusted fact, placed before the unchanged bank text.
+  So the scenario and the rubric can never drift apart.
+- The lead-in must cite one official, reputable or corroborated fact.
+  Unverified facts are background only. Code checks every lead-in (fact,
+  numbers, names, no claims about company plans) and drops it if it breaks
+  a rule.
+- The rubric is copied from the bank, never written by the model.
 - Code does the time arithmetic, so the plan always fits the session.
 - If the reply is unusable, the model gets one retry. If that also fails,
   questions are picked straight from the bank.
@@ -25,7 +28,7 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langsmith import traceable
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from app.models import describe_error
 from app.planning.bank import BankQuestion, QuestionBank, default_bank
@@ -38,7 +41,7 @@ token_log = logging.getLogger("mock_interviewer.tokens")
 
 SHORT_SESSION = 25  # minutes; below this a round has 3-4 questions, otherwise 5-7
 MIN_QUESTION_MINUTES = 3
-MAX_QUESTION_WORDS = 40
+MAX_LEAD_IN_WORDS = 25
 
 
 # --- time arithmetic ------------------------------------------------------------
@@ -90,12 +93,17 @@ def fit_minutes(suggested: list[float | None], total: int, minimum: int = MIN_QU
 class PlannedQuestion(BaseModel):
     position: int
     bank_id: str
-    text: str
-    adapted: bool  # reworded for the company or role
+    bank_text: str  # the exact bank question: what the grader uses
+    lead_in: str | None = None  # one sentence of company context, or none
+    text: str  # the full question as planned: lead-in plus bank text
     minutes: int
     rubric: list[str]  # what a strong answer covers, copied from the bank
     follow_ups: list[str]  # examples for the interviewer in step 1.3
-    facts_used: list[str] = Field(default_factory=list)  # the facts stated in the question
+    fact_used: str | None = None  # the fact the lead-in states, with its label
+
+    @property
+    def has_lead_in(self) -> bool:
+        return bool(self.lead_in)
 
 
 class RoundPlan(BaseModel):
@@ -116,9 +124,6 @@ class RoundPlan(BaseModel):
         ids = [q.bank_id for q in self.questions]
         if len(set(ids)) != len(ids):
             raise ValueError("the plan repeats a question")
-        texts = [_norm(q.text) for q in self.questions]
-        if len(set(texts)) != len(texts):
-            raise ValueError("two questions in the plan have the same text")
         low, high = count_range(self.length_minutes)
         if not low <= len(self.questions) <= high:
             raise ValueError(f"the plan has {len(self.questions)} questions, expected {low} to {high}")
@@ -138,45 +143,86 @@ class RoundPlan(BaseModel):
 
 class _DraftQuestion(BaseModel):
     bank_id: str
-    text: str = ""
+    lead_in: str | None = None
+    fact_used: list[str] = Field(default_factory=list)
     minutes: float | None = None
-    facts_used: list[str] = Field(default_factory=list)
+
+    @field_validator("fact_used", mode="before")
+    @classmethod
+    def _one_or_many(cls, v):
+        if v is None or v == "":
+            return []
+        return [v] if isinstance(v, str) else v
 
 
 class _Draft(BaseModel):
     questions: list[_DraftQuestion]
 
 
-SYSTEM_PROMPT = """You plan one mock interview round. Pick questions from the question bank and adapt them to the company and role.
+SYSTEM_PROMPT = """You plan one mock interview round by picking questions from a question bank.
 
 Rules:
 1. Pick {low} to {high} questions from the bank list, each bank id at most once. Prefer questions that fit the company and role. Order them like a real interview: an easier opener first, the hardest in the middle.
-2. Each bank question lists what a strong answer covers. That list is fixed and will be used for grading, so every point must still fit your question.
-3. Adapting means adding company context to the SAME scenario, for example naming the company or one of its products. Never swap the scenario for a different one (a question about waiting for a train must stay about waiting for a train). At most {max_words} words per question.
-4. If you do not use a fact from "Facts you may use", copy the bank text exactly. Put the ids of facts you used in "facts_used". Facts under "Background only" help you choose and must never be stated in a question.
-5. Never add facts, numbers or names that are not in those facts or in the bank question.
+2. Never change a bank question. Its text and its "strong answer" points are fixed.
+3. For a question where a company fact makes it more relevant, you may add a "lead_in": ONE short sentence (at most {max_words} words) that states ONE fact from "Facts you may use". Put that fact's id in "fact_used". Otherwise leave "lead_in" empty.
+4. The lead-in only states the fact. Never say the company wants, plans or will do anything. The bank question that follows talks about "your company".
+5. Facts under "Background only" help you choose questions and must never appear in a lead-in. Never add facts, numbers or names that are not in the cited fact.
 6. Suggest minutes for each question. All questions share {minutes} minutes.{round_rule}
 
 Reply with JSON only, in exactly this shape:
-{{"questions": [{{"bank_id": "ps-03", "text": "The question as you would ask it.", "minutes": 5, "facts_used": ["F2"]}}]}}"""
+{{"questions": [{{"bank_id": "ps-08", "lead_in": "One sentence stating fact F2.", "fact_used": "F2", "minutes": 5}}, {{"bank_id": "ps-01", "lead_in": "", "fact_used": "", "minutes": 4}}]}}"""
+
+BEHAVIOURAL_RULE = ("\n7. This is a behavioural round: questions are about the candidate's own past, so never add "
+                    "a lead-in. Only pick and order the questions, using the facts to choose what fits the role.")
 
 RETRY_TEXT = ("Your last reply could not be used: {problems}. Reply again with JSON only, "
               "in exactly the shape described, following every rule.")
 
 
-def _norm(text: str) -> str:
-    return re.sub(r"\W+", " ", text.lower()).strip()
-
-
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_WORD = re.compile(r"[A-Za-z][\w\-'’]*")
+# A lead-in states a fact. It must not claim what the company intends to do.
+_INTENT = re.compile(
+    r"\b(wants?|wanted|wishes|plans? to|planning|planned|will|intends?|is going to|considering|"
+    r"exploring|aims? to|hopes? to|looking to|set to)\b", re.IGNORECASE)
 
 
 def _numbers(text: str) -> set[str]:
     return {n.replace(",", "") for n in _NUMBER.findall(text)}
 
 
+def _names(text: str) -> set[str]:
+    """Capitalised words that are not the first word of a sentence."""
+    out = set()
+    for sentence in re.split(r"(?<=[.?!])\s+", text.strip()):
+        words = _WORD.findall(sentence)
+        out |= {re.sub(r"['’]s$", "", w) for w in words[1:] if any(c.isupper() for c in w)}
+    return out
+
+
+def _same_word(a: str, b: str) -> bool:
+    """India and Indian, Japan and Japanese, China and Chinese: simple word forms."""
+    a, b = a.lower(), b.lower()
+    if a == b:
+        return True
+    shorter = min(len(a), len(b))
+    if shorter < 4:
+        return False
+    common = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        common += 1
+    return common >= max(4, shorter - 1)
+
+
+def _known_name(name: str, known_text: str) -> bool:
+    words = {re.sub(r"['’]s$", "", w) for w in _WORD.findall(known_text)}
+    return any(_same_word(name, w) for w in words)
+
+
 class _Facts:
-    """The brief's facts, split into those a question may state and background."""
+    """The brief's facts, split into those a lead-in may state and background."""
 
     def __init__(self, facts: list[Fact]):
         trusted = [f for f in facts if f.source_label in TRUSTED]
@@ -186,18 +232,12 @@ class _Facts:
 
     def prompt_block(self) -> str:
         if not self.usable and not self.background:
-            return "No company facts are available. Do not mention anything specific about the company."
+            return "No company facts are available, so leave every lead_in empty."
         lines = ["Facts you may use:"]
         lines += [f"{k} [{f.source_label}] {f.text}" for k, f in self.usable.items()] or ["(none)"]
-        lines.append("Background only (never state these in a question):")
+        lines.append("Background only (never state these):")
         lines += [f"{k} {f.text}" for k, f in self.background.items()] or ["(none)"]
         return "\n".join(lines)
-
-    def allowed_numbers(self) -> set[str]:
-        out: set[str] = set()
-        for f in self.usable.values():
-            out |= _numbers(f.text)
-        return out
 
 
 def _user_message(setup: SessionSetup, pool: list[BankQuestion], facts: _Facts) -> str:
@@ -224,41 +264,31 @@ def _problems(draft: _Draft, pool: dict[str, BankQuestion], length: int) -> list
         problems.append(f"these ids are not in the bank list: {', '.join(unknown)}")
     if len(set(ids)) != len(ids):
         problems.append("it used the same bank id twice")
-    texts = [_norm(q.text or pool[q.bank_id].text) for q in draft.questions if q.bank_id in pool]
-    if len(set(texts)) != len(texts):
-        problems.append("two questions had the same text")
     return problems
 
 
-_WORD = re.compile(r"[A-Za-z][\w\-'’]*")
-
-
-def _names(text: str) -> set[str]:
-    """Capitalised words that are not the first word of a sentence."""
-    out = set()
-    for sentence in re.split(r"(?<=[.?!])\s+", text.strip()):
-        words = _WORD.findall(sentence)
-        out |= {re.sub(r"['’]s$", "", w) for w in words[1:] if any(c.isupper() for c in w)}
-    return out
-
-
-def _fact_problem(q: _DraftQuestion, original: BankQuestion, facts: _Facts, setup: SessionSetup) -> str | None:
-    """Why an adapted question breaks the fact rule, or None if it is fine."""
-    cited = set(q.facts_used)
-    if cited & set(facts.background):
-        return f"{q.bank_id} stated a background-only fact"
-    if cited - set(facts.usable):
-        return f"{q.bank_id} cited a fact that does not exist"
-    extra = _numbers(q.text) - _numbers(original.text) - facts.allowed_numbers()
+def _lead_in_problem(q: _DraftQuestion, facts: _Facts, setup: SessionSetup) -> str | None:
+    """Why a lead-in breaks a rule, or None if it can stay."""
+    lead = q.lead_in.strip()
+    if len(q.fact_used) != 1:
+        return f"the lead-in for {q.bank_id} must cite exactly one fact"
+    key = q.fact_used[0]
+    if key in facts.background:
+        return f"the lead-in for {q.bank_id} stated a background-only fact"
+    if key not in facts.usable:
+        return f"the lead-in for {q.bank_id} cited a fact that does not exist"
+    if len(lead.split()) > MAX_LEAD_IN_WORDS:
+        return f"the lead-in for {q.bank_id} was too long"
+    if _INTENT.search(lead):
+        return f"the lead-in for {q.bank_id} claimed what the company intends to do"
+    fact = facts.usable[key].text
+    extra = _numbers(lead) - _numbers(fact)
     if extra:
-        return f"{q.bank_id} used a number not found in a trusted fact ({', '.join(sorted(extra))})"
-    known = " ".join([original.text, setup.company, setup.target_role, setup.seniority,
-                      *(facts.usable[k].text for k in cited)]).lower()
-    unknown = sorted(n for n in _names(q.text) if n.lower() not in known)
+        return f"the lead-in for {q.bank_id} used a number not in the cited fact ({', '.join(sorted(extra))})"
+    known = " ".join([fact, setup.company, setup.target_role, setup.seniority])
+    unknown = sorted(n for n in _names(lead) if not _known_name(n, known))
     if unknown:
-        return f"{q.bank_id} used a name not found in a cited fact ({', '.join(unknown)})"
-    if len(q.text.split()) > MAX_QUESTION_WORDS * 1.5:
-        return f"{q.bank_id} was too long"
+        return f"the lead-in for {q.bank_id} used a name not in the cited fact ({', '.join(unknown)})"
     return None
 
 
@@ -269,26 +299,25 @@ def _build_plan(setup: SessionSetup, draft: _Draft, pool: dict[str, BankQuestion
     questions = []
     for i, (q, mins) in enumerate(zip(draft.questions, minutes), 1):
         original = pool[q.bank_id]
-        text = q.text.strip() or original.text
-        adapted = _norm(text) != _norm(original.text)
-        used = [k for k in q.facts_used if k in facts.usable]
-        if adapted and setup.round_type == RoundType.BEHAVIOURAL:
-            # Behavioural questions ask about the candidate's own past. Putting
-            # the company in them would ask about a job they never had.
-            text, adapted, used = original.text, False, []
-        if adapted:
-            problem = _fact_problem(q, original, facts, setup)
+        lead, fact_used = (q.lead_in or "").strip() or None, None
+        if lead and setup.round_type == RoundType.BEHAVIOURAL:
+            # Behavioural questions ask about the candidate's own past. Company
+            # context would make them about a job the candidate never had.
+            lead = None
+        if lead:
+            problem = _lead_in_problem(q, facts, setup)
             if problem:
-                notes.append(f"Question {i}: {problem}, so it uses the bank wording.")
-                text, adapted, used = original.text, False, []
-            elif not used:
-                # Reworded without any company fact: nothing gained, so keep
-                # the tested bank wording.
-                text, adapted = original.text, False
+                notes.append(f"Question {i}: {problem}, so it has no lead-in.")
+                lead = None
+            else:
+                f = facts.usable[q.fact_used[0]]
+                fact_used = f"{f.text} [{f.source_label}]"
+        if lead and lead[-1] not in ".?!":
+            lead += "."
         questions.append(PlannedQuestion(
-            position=i, bank_id=original.id, text=text, adapted=adapted, minutes=mins,
-            rubric=list(original.strong_answer), follow_ups=list(original.follow_ups),
-            facts_used=[f"{facts.usable[k].text} [{facts.usable[k].source_label}]" for k in used],
+            position=i, bank_id=original.id, bank_text=original.text, lead_in=lead,
+            text=f"{lead} {original.text}" if lead else original.text, minutes=mins,
+            rubric=list(original.strong_answer), follow_ups=list(original.follow_ups), fact_used=fact_used,
         ))
     return RoundPlan(
         company=setup.company, role=setup.target_role, seniority=setup.seniority, round_type=setup.round_type,
@@ -344,10 +373,8 @@ def plan_round(setup: SessionSetup, brief: CompanyBrief | None, *, chat_factory=
     pool = {q.id: q for q in pool_list}
     low, high = count_range(setup.length_minutes)
 
-    round_rule = ("\n7. This is a behavioural round: questions are about the candidate's own past, so copy "
-                  "every bank text exactly. Only pick and order them, using the facts to choose what fits the role."
-                  if setup.round_type == RoundType.BEHAVIOURAL else "")
-    system = SYSTEM_PROMPT.format(low=low, high=high, max_words=MAX_QUESTION_WORDS,
+    round_rule = BEHAVIOURAL_RULE if setup.round_type == RoundType.BEHAVIOURAL else ""
+    system = SYSTEM_PROMPT.format(low=low, high=high, max_words=MAX_LEAD_IN_WORDS,
                                   minutes=question_minutes(setup.length_minutes), round_rule=round_rule)
     base = [SystemMessage(system), HumanMessage(_user_message(setup, pool_list, facts))]
     token_log.info("plan prompt ~%d tokens, %d bank questions, %d usable and %d background facts",
@@ -366,7 +393,7 @@ def plan_round(setup: SessionSetup, brief: CompanyBrief | None, *, chat_factory=
         used = getattr(chat, "last_used", None)
         who = used.label() if used is not None else "model"
         if _was_cut_off(reply):
-            problems = ["it was cut off by the length limit; keep questions shorter"]
+            problems = ["it was cut off by the length limit; keep lead-ins short"]
         else:
             try:
                 draft = _Draft.model_validate(_extract_json(_reply_text(reply)))
@@ -397,19 +424,19 @@ def planner_node(state: dict[str, Any]) -> dict[str, Any]:
 
 def format_plan(plan: RoundPlan) -> str:
     q_minutes = plan.total_minutes - plan.reserve_minutes
+    with_lead = sum(1 for q in plan.questions if q.has_lead_in)
     lines = [
         f"Round plan: {plan.round_type.label}, {plan.length_minutes} minutes "
         f"({plan.role}, {plan.seniority} at {plan.company})",
-        f"Made by {plan.made_by}. {len(plan.questions)} questions, {q_minutes} minutes of questions "
-        f"plus {plan.reserve_minutes} for the intro and wrap-up.",
+        f"Made by {plan.made_by}. {len(plan.questions)} questions ({with_lead} with a company lead-in), "
+        f"{q_minutes} minutes of questions plus {plan.reserve_minutes} for the intro and wrap-up.",
     ]
     if plan.company_note:
         lines += ["", plan.company_note, "The round uses general questions for the role."]
     for q in plan.questions:
-        how = f"adapted from {q.bank_id}" if q.adapted else q.bank_id
-        lines += ["", f"{q.position}. [{q.minutes} min] ({how}) {q.text}"]
-        for fact in q.facts_used:
-            lines.append(f"   Uses: {fact}")
+        lines += ["", f"{q.position}. [{q.minutes} min] ({q.bank_id}) {q.text}"]
+        if q.lead_in:
+            lines.append(f"   Lead-in fact: {q.fact_used}")
         lines.append("   Strong answer covers:")
         lines += [f"     - {p}" for p in q.rubric]
         lines.append("   Example follow-ups: " + " | ".join(q.follow_ups))

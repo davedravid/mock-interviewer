@@ -10,6 +10,7 @@ from app.planning.bank import load_bank
 from app.planning.planner import (
     MIN_QUESTION_MINUTES,
     RoundPlan,
+    _same_word,
     count_range,
     fallback_plan,
     fit_minutes,
@@ -37,9 +38,10 @@ def fact(text, label, section="products"):
 BRIEF = CompanyBrief(
     company="Acme", role="Product Manager",
     company_part=BriefPart(status="ok", facts=[
-        fact("Acme launched Acme Payouts in 2026.", "official"),            # F1
-        fact("Acme processes 200 million payments a year.", "reputable"),   # F2
-        fact("Acme is rumoured to be building a credit card.", "unverified"),  # B1
+        fact("Acme launched Acme Payouts in 2026.", "official"),                    # F1
+        fact("Acme processes 200 million payments a year.", "reputable"),          # F2
+        fact("Acme is an Indian fintech company for small merchants.", "corroborated"),  # F3
+        fact("Acme is rumoured to be building a credit card.", "unverified"),       # B1
     ]),
     role_part=BriefPart(status="ok"),
 )
@@ -59,16 +61,22 @@ class FakeChat:
         return AIMessage(reply if isinstance(reply, str) else json.dumps(reply))
 
 
-def q(bank_id, text="", minutes=5, facts_used=()):
-    return {"bank_id": bank_id, "text": text, "minutes": minutes, "facts_used": list(facts_used)}
+def q(bank_id, lead_in="", fact_used="", minutes=5):
+    return {"bank_id": bank_id, "lead_in": lead_in, "fact_used": fact_used, "minutes": minutes}
 
 
 GOOD = {"questions": [q("ps-01"), q("ps-03"), q("ps-06"), q("ps-08"), q("ps-04"), q("ps-02")]}
+REST = [q("ps-01"), q("ps-02"), q("ps-03"), q("ps-04"), q("ps-05")]  # five without ps-08
 
 
 def run(reply_or_chat, s=None, brief=BRIEF):
     chat = reply_or_chat if isinstance(reply_or_chat, FakeChat) else FakeChat(reply_or_chat)
     return plan_round(s or setup(), brief, chat_factory=lambda: chat, bank=BANK), chat
+
+
+def with_lead(lead_in, fact_used="F2", bank_id="ps-08"):
+    plan, chat = run({"questions": [q(bank_id, lead_in, fact_used), *REST]})
+    return plan.questions[0], plan
 
 
 # --- time ---------------------------------------------------------------------------------
@@ -103,21 +111,19 @@ def test_plan_fits_the_time_limit():
 
 
 def test_model_asking_for_too_much_time_is_scaled_down():
-    reply = {"questions": [q(i, minutes=15) for i in ("ps-01", "ps-02", "ps-03", "ps-04", "ps-05")]}
-    plan, _ = run(reply)
+    plan, _ = run({"questions": [q(i, minutes=15) for i in ("ps-01", "ps-02", "ps-03", "ps-04", "ps-05")]})
     assert plan.total_minutes <= 30
 
 
 def test_short_session_gets_three_or_four_questions_of_at_least_three_minutes():
-    reply = {"questions": [q("ps-01"), q("ps-02"), q("ps-03"), q("ps-04")]}
-    plan, _ = run(reply, setup(minutes=15))
+    plan, _ = run({"questions": REST[:4]}, setup(minutes=15))
     assert len(plan.questions) == 4
     assert all(x.minutes >= 3 for x in plan.questions)
     assert plan.total_minutes <= 15
 
 
 def test_too_many_questions_for_a_short_session_is_retried():
-    plan, chat = run(FakeChat(GOOD, {"questions": [q("ps-01"), q("ps-02"), q("ps-03")]}), setup(minutes=15))
+    plan, chat = run(FakeChat(GOOD, {"questions": REST[:3]}), setup(minutes=15))
     assert len(chat.calls) == 2
     assert "it must have 3 to 4" in chat.calls[1][-1].content
     assert len(plan.questions) == 3
@@ -127,7 +133,7 @@ def test_too_many_questions_for_a_short_session_is_retried():
 
 
 def test_duplicate_question_is_retried_without_resending_the_bad_reply():
-    bad = {"questions": [q("ps-01", "DUPLICATE-MARKER"), q("ps-01"), q("ps-02"), q("ps-03"), q("ps-04")]}
+    bad = {"questions": [q("ps-01", "DUPLICATE-MARKER", "F1"), q("ps-01"), q("ps-02"), q("ps-03"), q("ps-04")]}
     plan, chat = run(FakeChat(bad, GOOD))
     assert len(chat.calls) == 2
     retry = chat.calls[1]
@@ -137,14 +143,8 @@ def test_duplicate_question_is_retried_without_resending_the_bad_reply():
     assert len(ids) == len(set(ids))
 
 
-def test_same_text_under_two_ids_is_retried():
-    bad = {"questions": [q("ps-01", "Same words."), q("ps-02", "Same words."), q("ps-03"), q("ps-04"), q("ps-05")]}
-    _, chat = run(FakeChat(bad, GOOD))
-    assert "same text" in chat.calls[1][-1].content
-
-
 def test_unknown_or_other_round_ids_are_retried():
-    bad = {"questions": [q("ps-01"), q("ps-02"), q("ps-03"), q("ps-04"), q("bh-01")]}
+    bad = {"questions": [*REST[:4], q("bh-01")]}
     _, chat = run(FakeChat(bad, GOOD))
     assert "not in the bank list: bh-01" in chat.calls[1][-1].content
 
@@ -172,6 +172,7 @@ def test_invalid_twice_falls_back_to_the_bank(replies):
     ids = [x.bank_id for x in plan.questions]
     assert len(ids) == len(set(ids))
     assert all(i.startswith("ps-") for i in ids)
+    assert not any(x.has_lead_in for x in plan.questions)
     assert plan.total_minutes <= 30
     assert "could not plan the round" in plan.notes[-1]
 
@@ -198,65 +199,73 @@ def test_fallback_is_the_same_for_the_same_session():
     assert [x.bank_id for x in a.questions] == [x.bank_id for x in b.questions]
 
 
-# --- facts in questions ------------------------------------------------------------------------
+# --- lead-ins ----------------------------------------------------------------------------------
 
 
-def test_trusted_fact_can_be_used_in_a_question():
-    text = "Acme processes 200 million payments a year. How would you redesign one part of checkout, and for whom?"
-    reply = {"questions": [q("ps-01", text, facts_used=["F2"]), *GOOD["questions"][1:]]}
-    plan, _ = run(reply)
-    first = plan.questions[0]
-    assert first.adapted and first.text == text
-    assert first.facts_used == ["Acme processes 200 million payments a year. [reputable]"]
+def test_lead_in_goes_before_the_unchanged_bank_question():
+    question, _ = with_lead("Acme processes 200 million payments a year.")
+    bank_text = BANK.get("ps-08").text
+    assert question.bank_text == bank_text
+    assert question.lead_in == "Acme processes 200 million payments a year."
+    assert question.text == f"Acme processes 200 million payments a year. {bank_text}"
+    assert question.fact_used == "Acme processes 200 million payments a year. [reputable]"
+    assert question.rubric == BANK.get("ps-08").strong_answer
 
 
-def test_unverified_fact_in_a_question_reverts_to_bank_wording():
-    text = "Acme may launch a credit card. Who should it be for?"
-    reply = {"questions": [q("ps-01", text, facts_used=["B1"]), *GOOD["questions"][1:]]}
-    plan, _ = run(reply)
-    first = plan.questions[0]
-    assert not first.adapted
-    assert first.text == BANK.get("ps-01").text
-    assert "background-only fact" in plan.notes[0]
+def test_lead_in_without_a_full_stop_gets_one():
+    question, _ = with_lead("Acme processes 200 million payments a year")
+    assert question.text.startswith("Acme processes 200 million payments a year. Your company")
 
 
-def test_made_up_number_reverts_to_bank_wording():
-    text = "Acme has 75 million users. How would you redesign one part of the app, and for whom?"
-    reply = {"questions": [q("ps-01", text), *GOOD["questions"][1:]]}
-    plan, _ = run(reply)
-    assert not plan.questions[0].adapted
-    assert "number not found in a trusted fact (75)" in plan.notes[0]
+@pytest.mark.parametrize("lead_in,fact_used,reason", [
+    ("Acme is rumoured to be building a credit card.", "B1", "background-only fact"),
+    ("Acme processes 200 million payments a year.", "", "must cite exactly one fact"),
+    ("Acme processes 200 million payments a year.", ["F1", "F2"], "must cite exactly one fact"),
+    ("Acme processes 200 million payments a year.", "F9", "fact that does not exist"),
+    ("Acme processes 300 million payments a year.", "F2", "number not in the cited fact (300)"),
+    ("Acme processes 200 million payments a year with OpenAIPartnered tools.", "F2",
+     "name not in the cited fact (OpenAIPartnered)"),
+    ("Acme wants to add an AI voice assistant to its app.", "F2", "intends to do"),
+    ("Acme is planning a voice product after processing 200 million payments.", "F2", "intends to do"),
+    ("Acme processes 200 million payments a year " + "and more " * 15, "F2", "too long"),
+])
+def test_bad_lead_in_is_dropped_and_the_bank_question_stays(lead_in, fact_used, reason):
+    question, plan = with_lead(lead_in, fact_used)
+    assert question.lead_in is None
+    assert question.text == BANK.get("ps-08").text
+    assert reason in plan.notes[0]
 
 
-def test_made_up_name_reverts_to_bank_wording():
-    text = "Acme wants an OpenAIPartnered routine feature. How would you help people working from home?"
-    reply = {"questions": [q("ps-05", text, facts_used=["F1"]), *GOOD["questions"][:5]]}
-    plan, _ = run(reply)
-    assert not plan.questions[0].adapted
-    assert "name not found in a cited fact (OpenAIPartnered)" in plan.notes[0]
+def test_name_from_a_word_form_of_the_cited_fact_is_fine():
+    question, plan = with_lead("Acme is a fintech company serving merchants across India.", "F3")
+    assert question.lead_in, plan.notes
 
 
-def test_names_from_a_cited_fact_are_fine():
-    text = "Acme just launched Acme Payouts. Design something that helps first-time Payouts users."
-    reply = {"questions": [q("ps-02", text, facts_used=["F1"]), *GOOD["questions"][:5]]}
-    plan, _ = run(reply)
-    assert plan.questions[0].adapted
+def test_name_from_a_different_fact_is_not_allowed():
+    question, plan = with_lead("Acme serves merchants across India.", "F2")
+    assert question.lead_in is None
+    assert "(India)" in plan.notes[0]
+
+
+@pytest.mark.parametrize("a,b,same", [
+    ("India", "Indian", True), ("Japan", "Japanese", True), ("China", "Chinese", True),
+    ("Germany", "German", True), ("India", "Indonesia", False), ("Acme", "Acorn", False),
+])
+def test_simple_word_forms(a, b, same):
+    assert _same_word(a, b) is same
 
 
 def test_company_name_with_an_apostrophe_is_not_a_new_name():
-    text = "A grocery store owner uses Acme's payments. They want software to cut food waste. What would you build first?"
-    reply = {"questions": [q("ps-03", text, facts_used=["F1"]), q("ps-01"), q("ps-02"), q("ps-04"), q("ps-05")]}
-    plan, _ = run(reply)
-    assert plan.questions[0].adapted, plan.notes
+    question, plan = with_lead("Acme's customers make 200 million payments a year.", "F2")
+    assert question.lead_in, plan.notes
 
 
-def test_behavioural_questions_are_never_adapted():
-    reply = {"questions": [q("bh-04", "Tell me about a time you said no to a senior stakeholder at Acme.",
-                             facts_used=["F1"]),
+def test_behavioural_questions_never_get_a_lead_in():
+    reply = {"questions": [q("bh-04", "Acme launched Acme Payouts in 2026.", "F1"),
                            q("bh-01"), q("bh-02"), q("bh-03"), q("bh-05")]}
     plan, chat = run(reply, setup(round_type="behavioural"))
     assert plan.questions[0].text == BANK.get("bh-04").text
-    assert not any(x.adapted for x in plan.questions)
+    assert not any(x.has_lead_in for x in plan.questions)
     assert "behavioural round" in chat.calls[0][0].content
 
 
@@ -269,24 +278,18 @@ def test_prompt_separates_usable_and_background_facts():
     assert "B1 Acme is rumoured to be building a credit card." in background
 
 
-def test_rewording_without_a_fact_keeps_the_bank_wording():
-    reply = {"questions": [q("ps-01", "Name a product you use weekly that annoys you. What would you redesign?"),
-                           *GOOD["questions"][1:]]}
-    plan, _ = run(reply)
-    assert not plan.questions[0].adapted
-    assert plan.questions[0].text == BANK.get("ps-01").text
-    assert plan.notes == []
-
-
-def test_model_sees_the_rubric_it_must_keep():
+def test_prompt_shows_the_fixed_rubric_and_the_lead_in_rules():
     _, chat = run(GOOD)
     assert "Strong answer covers: Names a specific user group" in chat.calls[0][1].content
-    assert "Never swap the scenario" in chat.calls[0][0].content
+    system = chat.calls[0][0].content
+    assert "Never change a bank question" in system
+    assert "Never say the company wants, plans or will do anything" in system
 
 
-def test_rubric_comes_from_the_bank_not_the_model():
-    reply = {"questions": [{**q("ps-01"), "rubric": ["made up point"]}, *GOOD["questions"][1:]]}
+def test_extra_fields_from_the_model_are_ignored():
+    reply = {"questions": [{**q("ps-01"), "text": "A reworded question.", "rubric": ["made up"]}, *GOOD["questions"][1:]]}
     plan, _ = run(reply)
+    assert plan.questions[0].text == BANK.get("ps-01").text
     assert plan.questions[0].rubric == BANK.get("ps-01").strong_answer
 
 
@@ -306,8 +309,9 @@ def test_wrong_company_shows_did_you_mean_and_uses_no_facts():
                          company_part=BriefPart(status="wrong_company",
                                                 note="No research found for Acme. Results were about Zenith. Did you mean that?"),
                          role_part=BriefPart(status="ok", facts=[fact("Zenith hires PMs.", "official", "role_relevant")]))
-    plan, chat = run(GOOD, brief=wrong)
+    plan, chat = run({"questions": [q("ps-01", "Zenith hires PMs.", "F1"), *GOOD["questions"][1:]]}, brief=wrong)
     assert "Zenith" not in chat.calls[0][1].content
+    assert plan.questions[0].lead_in is None
     text = format_plan(plan)
     assert "Did you mean that?" in text and "general questions for the role" in text
 
@@ -322,11 +326,10 @@ def test_planner_node_adds_the_plan_to_the_state(monkeypatch):
     assert isinstance(update["plan"], RoundPlan)
 
 
-def test_format_plan_shows_minutes_and_adaptation():
-    text = "Acme launched Acme Payouts in 2026. Design something for first-time Payouts users."
-    reply = {"questions": [q("ps-02", text, facts_used=["F1"]), *GOOD["questions"][:5]]}
-    plan, _ = run(reply)
+def test_format_plan_shows_minutes_and_the_lead_in_fact():
+    _, plan = with_lead("Acme launched Acme Payouts in 2026.", "F1")
     out = format_plan(plan)
-    assert "(adapted from ps-02)" in out
-    assert "Uses: Acme launched Acme Payouts in 2026. [official]" in out
+    assert "1 with a company lead-in" in out
+    assert "(ps-08) Acme launched Acme Payouts in 2026. Your company" in out
+    assert "Lead-in fact: Acme launched Acme Payouts in 2026. [official]" in out
     assert "plus 5 for the intro and wrap-up" in out
