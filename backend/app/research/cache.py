@@ -19,6 +19,10 @@ from pathlib import Path
 log = logging.getLogger("mock_interviewer.research")
 
 CACHE_DAYS = 7
+# Bump this whenever the brief format changes. Files with any other version
+# (or none, from before step 1.1b) are ignored and researched again.
+# v2: source labels, several sources per fact, official site.
+CACHE_VERSION = 2
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / ".cache" / "briefs"
 
 
@@ -46,6 +50,9 @@ class BriefCache:
         except Exception:  # noqa: BLE001
             log.warning("ignoring broken cache file %s", path.name)
             return None
+        if entry.get("version") != CACHE_VERSION:
+            log.info("cache file %s is an older format, researching again", path.name)
+            return None
         now = now or datetime.now(timezone.utc)
         if now - cached_at > timedelta(days=self.days):
             return None
@@ -55,7 +62,7 @@ class BriefCache:
         path = self._path(kind, company, role)
         path.parent.mkdir(parents=True, exist_ok=True)
         now = now or datetime.now(timezone.utc)
-        entry = {"cached_at": now.isoformat(), "data": data}
+        entry = {"version": CACHE_VERSION, "cached_at": now.isoformat(), "data": data}
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(entry, indent=2, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, path)  # swap in one step so a crash never leaves half a file

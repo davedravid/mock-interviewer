@@ -36,7 +36,8 @@ class SearchFailed(Exception):
 
 
 class Searcher(Protocol):
-    def search(self, query: str, *, news: bool = False) -> list[SearchResult]: ...
+    def search(self, query: str, *, news: bool = False,
+               include_domains: list[str] | None = None) -> list[SearchResult]: ...
 
 
 class TavilySearcher:
@@ -46,10 +47,13 @@ class TavilySearcher:
         self._client = TavilyClient(api_key=api_key)
 
     @traceable(run_type="tool", name="tavily_search")
-    def search(self, query: str, *, news: bool = False) -> list[SearchResult]:
+    def search(self, query: str, *, news: bool = False,
+               include_domains: list[str] | None = None) -> list[SearchResult]:
         kwargs = {"max_results": RESULTS_PER_SEARCH, "search_depth": "basic", "timeout": 30}
         if news:
             kwargs.update(topic="news", days=NEWS_DAYS)
+        if include_domains:
+            kwargs.update(include_domains=include_domains)  # search only these sites
         try:
             data = self._client.search(query, **kwargs)
         except Exception as exc:  # noqa: BLE001
@@ -69,7 +73,8 @@ class TavilySearcher:
 class NoKeySearcher:
     """Used when TAVILY_API_KEY is empty: every search fails clearly."""
 
-    def search(self, query: str, *, news: bool = False) -> list[SearchResult]:
+    def search(self, query: str, *, news: bool = False,
+               include_domains: list[str] | None = None) -> list[SearchResult]:
         raise SearchFailed("TAVILY_API_KEY is empty in .env")
 
 
@@ -104,11 +109,22 @@ class SearchRun:
         return not self.errors
 
     def add(self, results: list[SearchResult]) -> None:
-        seen = {r.url for r in self.results}
+        seen = {same_page(r.url) for r in self.results}
         for r in results:
-            if r.url not in seen:
+            if same_page(r.url) not in seen:
                 self.results.append(r)
-                seen.add(r.url)
+                seen.add(same_page(r.url))
+
+
+def same_page(url: str) -> str:
+    """http/https, www and a trailing slash do not make a different page."""
+    u = url.strip().lower()
+    for prefix in ("https://", "http://"):
+        if u.startswith(prefix):
+            u = u[len(prefix):]
+    if u.startswith("www."):
+        u = u[4:]
+    return u.rstrip("/")
 
 
 def is_recent(result: SearchResult, now: datetime, days: int = NEWS_DAYS) -> bool:
@@ -130,14 +146,18 @@ def is_recent(result: SearchResult, now: datetime, days: int = NEWS_DAYS) -> boo
 
 
 def run_search(searcher: Searcher, query: str, run: SearchRun, budget: SearchBudget, *, topic: str,
-               news: bool = False, now: datetime | None = None) -> None:
+               news: bool = False, include_domains: list[str] | None = None,
+               now: datetime | None = None) -> None:
     if budget.left <= 0:
         log.info("search budget used up, skipping: %s", query)
         return
     budget.used += 1
     run.searches += 1
     try:
-        results = searcher.search(query, news=news)
+        if include_domains:
+            results = searcher.search(query, news=news, include_domains=include_domains)
+        else:
+            results = searcher.search(query, news=news)
     except SearchFailed as exc:
         run.errors.append(f"{query}: {exc}")
         log.warning("search failed: %s (%s)", query, exc)

@@ -1,0 +1,21 @@
+# Reputable news and data outlets. One domain per line.
+# Subdomains count too: "reuters.com" also covers "www.reuters.com".
+# Lines starting with # are ignored. Edit freely.
+
+reuters.com
+bloomberg.com
+economictimes.indiatimes.com
+livemint.com
+moneycontrol.com
+business-standard.com
+techcrunch.com
+crunchbase.com
+cbinsights.com
+en.wikipedia.org
+ft.com
+wsj.com
+theinformation.com
+theverge.com
+sifted.eu
+dealroom.co
+pitchbook.com
