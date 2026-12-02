@@ -1,0 +1,32 @@
+[project]
+name = "mock-interviewer-backend"
+version = "0.1.0"
+description = "Backend for the mock interviewer agent"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.165.0",
+    "langchain-core>=1.8.5",
+    "langchain-google-genai>=4.5.4",
+    "langchain-groq>=1.2.1",
+    "langchain-ollama>=1.2.0",
+    "langchain-openai>=1.8.5",
+    "langgraph>=1.2.25",
+    "langsmith>=0.16.4",
+    "python-dotenv>=1.2.4",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]
+
+# Plain app, not an installable package. Code lives in app/.
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

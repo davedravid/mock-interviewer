@@ -4,4 +4,6 @@ node_modules/
 !.env.example
 .venv/
 __pycache__/
+*.pyc
+.pytest_cache/
 supabase/.temp/

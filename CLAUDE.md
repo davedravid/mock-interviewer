@@ -1,9 +1,43 @@
 # mock-interviewer
 
+## Goal
+
+A mock interviewer agent. It interviews a candidate (text first, voice later), asks follow-ups, grades answers with a separate grader and remembers the candidate across sessions. The owner is a PM learning how agents work, so every change gets explained in plain language.
+
+## Current phase: 0
+
+## Phase plan
+
+0. Setup: skeleton, providers with fallbacks, LangSmith tracing, health check
+1. Text interviewer: session setup, company research with Tavily, question bank and round planner, the LangGraph interview loop (ask, wait with interrupt, triage, follow up / clarify / move on / wrap up), checkpointer, CLI
+2. Memory and story bank: Supabase tables with RLS, pgvector, Ollama embeddings, story bank from resume, memory summary feeds the planner
+3. Grader and evals: separate grader with quoted evidence, debrief, contest a score, human calibration set, LangSmith eval suite
+4. Voice: latency measurement, browser speech recognition with Groq Whisper fallback, browser TTS, streaming, barge-in, latency tricks
+5. UI: API contract, Next.js frontend built in Antigravity
+6. MCP, logins and sharing: MCP server for Claude Desktop, Supabase Auth, per-user limits, deployment, demo mode
+
+## Working rules
+
+- Plan before building. Propose the plan and wait for a go before writing code.
+- Explain every change in plain language: what it is, why it is there, what it does.
+- Secrets live only in `.env`. Never in code, commits, logs, chat or any other file. `.env.example` lists the key names with empty values.
+- Never ask for API keys in chat. The owner pastes keys into `.env` by hand.
+- Model names live only in `backend/app/models.py`. Everything else asks for a role (interviewer, planner, grader, second_grader, embedder), never a model.
+- The embedder has no fallback. Vectors from different embedding models cannot be mixed, so changing it is a deliberate migration.
+- Do not build ahead of the current phase.
+
+## Layout
+
+- `backend/`: Python app managed with uv. Run things with `uv run ...` from `backend/`.
+  - `app/models.py`: roles, providers and fallback order
+  - `app/main.py`: FastAPI app
+  - `scripts/check_providers.py`: pings every provider and model
+  - `tests/`: pytest
+- `.env` at the repo root, loaded by the backend.
+
 ## Tooling rules
 
-- Supabase CLI is a project dev dependency (`supabase` in package.json), not a global install. Run every Supabase command as `npx supabase ...` from this folder. Never install it globally or through Scoop.
-- Never ask for API keys in chat. Keys go in `.env`, which the user fills in by hand.
-- `.env`, `.env.*` and `.env.supabase` are secret and must never be committed or printed.
+- Supabase CLI is a project dev dependency (`supabase` in package.json), not a global install. Run every Supabase command as `npx supabase ...` from the repo root. Never install it globally or through Scoop.
+- `.env` and every `.env.*` file except `.env.example` are secret and must never be committed or printed.
 - Supabase project: ref `your-project-ref`, region ap-south-1. `.env` uses the new key types: `SUPABASE_PUBLISHABLE_KEY` (safe for the browser) and `SUPABASE_SECRET_KEY` (server only).
 - Supabase returns 401 for the secret key on any request with a browser-like User-Agent (PowerShell Invoke-WebRequest sends "Mozilla/5.0" by default). Set a plain User-Agent when testing it from scripts.
