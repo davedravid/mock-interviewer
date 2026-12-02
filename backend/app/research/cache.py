@@ -22,7 +22,8 @@ CACHE_DAYS = 7
 # Bump this whenever the brief format changes. Files with any other version
 # (or none, from before step 1.1b) are ignored and researched again.
 # v2: source labels, several sources per fact, official site.
-CACHE_VERSION = 2
+# v3: how the official site was found, wrong-company status, smaller prompts.
+CACHE_VERSION = 3
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / ".cache" / "briefs"
 
 

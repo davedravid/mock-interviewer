@@ -117,25 +117,49 @@ def name_key(company: str) -> str:
     return "".join(core)
 
 
+HOW_TEXT = {
+    "about_page": "confirmed by an about page",
+    "name_match": "auto-detected",
+    "manual": "set by you",
+}
+
+
 @dataclass
 class OfficialSite:
     domain: str | None  # set only when we are confident
     candidates: list[str] = field(default_factory=list)
+    how: str | None = None  # "about_page", "name_match" or "manual"
 
     @property
     def note(self) -> str:
         if self.domain:
-            return self.domain
+            return f"{self.domain} ({HOW_TEXT[self.how]})" if self.how in HOW_TEXT else self.domain
         if self.candidates:
             return "not sure (candidates: " + ", ".join(self.candidates) + ")"
         return "not sure (no site in the results matches the company name)"
 
 
+def clean_domain(value: str) -> str:
+    """'https://www.Razorpay.com/about' -> 'razorpay.com'."""
+    v = value.strip().lower()
+    if "://" not in v:
+        v = "https://" + v
+    return host_of(v)
+
+
+def manual_site(domain: str) -> OfficialSite:
+    return OfficialSite(domain=clean_domain(domain), how="manual")
+
+
 def detect_official_site(company: str, urls_and_titles: Iterable[tuple[str, str]]) -> OfficialSite:
     """Pick the company's own site from search results, or admit we are not sure.
 
-    Confident only when exactly one matching domain has an about, company or
-    home page AND a normal company ending (.com, .in, .co.in, .io, .ai, .co).
+    Only domains whose name equals the company name (after tidying) count.
+    1. Confirmed: exactly one of them has an about, company, home or careers
+       page AND a normal company ending (.com, .in, .co.in, .io, .ai, .co).
+    2. Auto-detected: otherwise, exactly one of them has a normal ending at
+       all, so razorpay.com wins over the look-alike razorpay.org.in.
+    Anything else is "not sure".
     """
     key = name_key(company)
     candidates: dict[str, bool] = {}  # domain -> has an official-looking page
@@ -152,7 +176,22 @@ def detect_official_site(company: str, urls_and_titles: Iterable[tuple[str, str]
         )
         candidates[domain] = candidates.get(domain, False) or looks_official
 
-    strong = [d for d, ok in candidates.items() if ok and split_domain(d)[1] in OFFICIAL_SUFFIXES]
+    normal = [d for d in candidates if split_domain(d)[1] in OFFICIAL_SUFFIXES]
+    strong = [d for d in normal if candidates[d]]
     if len(strong) == 1:
-        return OfficialSite(domain=strong[0], candidates=sorted(candidates))
+        return OfficialSite(domain=strong[0], candidates=sorted(candidates), how="about_page")
+    if not strong and len(normal) == 1:
+        return OfficialSite(domain=normal[0], candidates=sorted(candidates), how="name_match")
     return OfficialSite(domain=None, candidates=sorted(candidates))
+
+
+def same_company(found: str | None, asked: str) -> bool:
+    """Is 'found' (what the results were about) the company that was asked for?
+
+    Ignores spaces, punctuation and words like Ltd, so 'Eleven Labs' matches
+    'ElevenLabs' and 'Razorpay Software Pvt Ltd' matches 'Razorpay'.
+    """
+    if not found:
+        return True
+    a, b = name_key(found), name_key(asked)
+    return bool(a) and bool(b) and (a in b or b in a)

@@ -52,7 +52,7 @@ def cmd_research(args: argparse.Namespace) -> int:
     _print_setup(setup)
     print()
     print("Researching..." if args.refresh else "Researching (using the cache where possible)...")
-    brief = build_brief(setup.company, setup.target_role, refresh=args.refresh)
+    brief = build_brief(setup.company, setup.target_role, refresh=args.refresh, official_site=args.official_site)
 
     parts = {"Company facts": brief.company_part, "Role facts": brief.role_part}
     for label, part in parts.items():
@@ -71,6 +71,14 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     load_settings()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    # Show the token count of every model call, plus waits and skips.
+    tokens = logging.getLogger("mock_interviewer.tokens")
+    tokens.setLevel(logging.INFO)
+    tokens.propagate = False
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(logging.Formatter("  [tokens] %(message)s"))
+    tokens.addHandler(handler)
+    logging.getLogger("mock_interviewer.models").setLevel(logging.INFO)
 
     parser = argparse.ArgumentParser(prog="app.cli", description="Mock interviewer tools")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -84,6 +92,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--resume", default=None, help="Resume text, or a path to a .pdf, .txt or .md file")
     r.add_argument("--minutes", type=int, default=30, help="Interview length (default 30)")
     r.add_argument("--refresh", action="store_true", help="Ignore the cache and search again")
+    r.add_argument("--official-site", default=None, metavar="DOMAIN",
+                   help="The company's own website, like razorpay.com. Overrides auto-detection.")
     r.set_defaults(func=cmd_research)
 
     args = parser.parse_args(argv)

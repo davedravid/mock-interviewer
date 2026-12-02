@@ -6,7 +6,9 @@ from app.research.sources import (
     detect_official_site,
     fact_label,
     has_statistic,
+    manual_site,
     reputable_domains,
+    same_company,
     site_of,
     url_label,
 )
@@ -92,7 +94,8 @@ def test_official_site_found_from_about_page_and_look_alike_ignored():
         ("https://razorpay.org.in", "Razorpay"),
     ])
     assert site.domain == "razorpay.com"
-    assert site.note == "razorpay.com"
+    assert site.how == "about_page"
+    assert site.note == "razorpay.com (confirmed by an about page)"
 
 
 def test_company_suffix_words_are_ignored():
@@ -112,9 +115,42 @@ def test_two_strong_candidates_means_not_sure():
     assert "acme.com" in site.note and "acme.in" in site.note
 
 
-def test_matching_domain_without_an_official_page_is_not_enough():
-    site = detect_official_site("Acme", [("https://acme.com/blog/some-post", "A post")])
+def test_one_name_match_is_auto_detected():
+    site = detect_official_site("ElevenLabs", [("https://elevenlabs.io/blog/some-post", "A post"),
+                                              ("https://news.example/elevenlabs", "News")])
+    assert site.domain == "elevenlabs.io"
+    assert site.how == "name_match"
+    assert site.note == "elevenlabs.io (auto-detected)"
+
+
+def test_name_match_with_an_odd_ending_is_not_auto_detected():
+    site = detect_official_site("Razorpay", [("https://razorpay.org.in/blog", "A post")])
     assert site.domain is None
+
+
+def test_two_name_matches_are_not_auto_detected():
+    site = detect_official_site("Acme", [("https://acme.com/blog", "A"), ("https://acme.io/blog", "B")])
+    assert site.domain is None
+
+
+@pytest.mark.parametrize("given,domain", [
+    ("razorpay.com", "razorpay.com"),
+    ("https://www.Razorpay.com/about/", "razorpay.com"),
+    ("  elevenlabs.io  ", "elevenlabs.io"),
+])
+def test_manual_site_is_cleaned(given, domain):
+    site = manual_site(given)
+    assert site.domain == domain
+    assert site.note == f"{domain} (set by you)"
+
+
+@pytest.mark.parametrize("found,asked,same", [
+    ("Eleven Labs", "ElevenLabs", True),
+    ("Razorpay Software Pvt Ltd", "Razorpay", True),
+    ("Zenith Corp", "Acme", False),
+])
+def test_same_company(found, asked, same):
+    assert same_company(found, asked) is same
 
 
 def test_no_matching_domain_means_not_sure():

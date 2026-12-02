@@ -171,7 +171,7 @@ def test_site_found_only_in_the_role_search(tmp_path):
     role_reply = {"results_about": "Acme", "facts": [fact("role_relevant", "Acme hires PMs for payouts.", careers)]}
     brief = run(tmp_path, RoleOnly(), FakeChat({"results_about": "Acme", "facts": []}, role_reply))
     assert by_text(brief)["Acme hires PMs for payouts."].source_label == "official"
-    assert "Official site: acme.com (found in the role search)" in format_brief(brief)
+    assert "Official site: acme.com" in format_brief(brief)
 
 
 def test_http_and_https_copies_are_one_source(tmp_path):
@@ -271,8 +271,8 @@ def test_old_news_is_filtered_out(tmp_path):
 def test_model_sees_source_types(tmp_path):
     chat = FakeChat(COMPANY_REPLY, ROLE_REPLY)
     run(tmp_path, FakeSearcher(), chat)
-    assert "Source type: official" in chat.prompts[0]
-    assert "Source type: reputable" in chat.prompts[0]
+    assert "] official | what_it_does" in chat.prompts[0]
+    assert "] reputable | recent_news" in chat.prompts[0]
 
 
 # --- no research --------------------------------------------------------------
@@ -294,10 +294,103 @@ def test_results_about_a_different_company(tmp_path):
     assert "Results are about: Acme Hardware Ltd" in text and NO_RESEARCH in text
 
 
-def test_mismatch_is_flagged(tmp_path):
+def test_wrong_company_drops_facts_and_asks(tmp_path):
     other = {**COMPANY_REPLY, "results_about": "Zenith Corp"}
-    assert "check this is the company you meant" in format_brief(
-        run(tmp_path, FakeSearcher(), FakeChat(other, ROLE_REPLY)))
+    brief = run(tmp_path, FakeSearcher(), FakeChat(other, ROLE_REPLY))
+    assert brief.company_part.status == "wrong_company"
+    assert brief.company_part.facts == []
+    assert "No research found for Acme. Results were about Zenith Corp. Did you mean that?" in format_brief(brief)
+
+
+def test_wrong_company_is_not_cached(tmp_path):
+    other = {**COMPANY_REPLY, "results_about": "Zenith Corp"}
+    run(tmp_path, FakeSearcher(), FakeChat(other, ROLE_REPLY))
+    searcher = FakeSearcher()
+    brief = run(tmp_path, searcher, FakeChat(COMPANY_REPLY, ROLE_REPLY))
+    assert not brief.company_part.from_cache
+    assert "Acme makes payment APIs." in by_text(brief)
+
+
+def test_results_about_many_companies_get_a_plain_message(tmp_path):
+    reply = {"results_about": "unclear", "facts": []}
+    text = format_brief(run(tmp_path, FakeSearcher(), FakeChat(reply, {"facts": []})))
+    assert "The results were about several unrelated companies, so nothing was kept." in text
+    assert "Did you mean" not in text
+
+
+def test_spelling_variant_is_not_a_wrong_company(tmp_path):
+    reply = {**COMPANY_REPLY, "results_about": "Acme Inc."}
+    brief = run(tmp_path, FakeSearcher(), FakeChat(reply, ROLE_REPLY))
+    assert brief.company_part.status == "ok"
+
+
+# --- official site set by hand ------------------------------------------------
+
+
+def test_manual_official_site_wins(tmp_path):
+    searcher = FakeSearcher()
+    brief = run(tmp_path, searcher, FakeChat(COMPANY_REPLY, ROLE_REPLY), official_site="https://www.acme.org.in/")
+    assert brief.company_part.official_site == "acme.org.in"
+    assert "Official site: acme.org.in (set by you)" in format_brief(brief)
+    assert any(c["include_domains"] == ["acme.org.in"] for c in searcher.calls)
+
+
+def test_different_manual_site_skips_the_cache(tmp_path):
+    run(tmp_path, FakeSearcher(), FakeChat(COMPANY_REPLY, ROLE_REPLY))
+    brief = run(tmp_path, FakeSearcher(), FakeChat(COMPANY_REPLY, ROLE_REPLY), official_site="acme.org.in")
+    assert not brief.company_part.from_cache
+
+
+# --- keeping the prompt small -------------------------------------------------
+
+
+def test_prompt_is_trimmed_and_keeps_official_results():
+    from app.research.brief import PROMPT_TOKEN_BUDGET, _estimate, _format_results, _prompt_results
+    rows = [SearchResult(title=f"Page {i}", url=f"https://site{i}.example/p", content=f"story {i} " + "x" * 400)
+            for i in range(30)]
+    rows.insert(20, SearchResult(title="About Acme", url=ABOUT, content="Acme makes payment APIs."))
+    kept = _prompt_results(rows, "acme.com", "system text")
+    assert len(kept) <= 15
+    assert _estimate("system text" + _format_results(kept, "acme.com")) <= PROMPT_TOKEN_BUDGET
+    assert any(r.url == ABOUT for r in kept)
+
+
+def test_same_text_on_one_site_is_sent_once():
+    from app.research.brief import _prompt_results
+    rows = [SearchResult(title="a", url="https://x.example/1", content="Same words here."),
+            SearchResult(title="b", url="https://x.example/2", content="Same words here.")]
+    assert len(_prompt_results(rows, None, "")) == 1
+
+
+# --- retries ------------------------------------------------------------------
+
+
+def test_cut_off_reply_is_not_sent_back_on_retry(tmp_path):
+    cut = AIMessage('{"results_about": "Acme", "facts": [{"text": "CUT-OFF-MARKER',
+                    response_metadata={"finish_reason": "length"})
+
+    class CutOnce(FakeChat):
+        def invoke(self, messages):
+            self.messages = getattr(self, "messages", []) + [messages]
+            if len(self.messages) == 1:
+                return cut
+            return super().invoke(messages)
+
+    chat = CutOnce(COMPANY_REPLY, ROLE_REPLY)
+    brief = run(tmp_path, FakeSearcher(), chat)
+    retry = chat.messages[1]
+    assert all("CUT-OFF-MARKER" not in str(m.content) for m in retry)
+    assert "shorter" in retry[-1].content.lower() or "cut off" in retry[-1].content.lower()
+    assert "Acme makes payment APIs." in by_text(brief)
+
+
+def test_failure_reasons_are_listed_per_provider(tmp_path):
+    from app.models import AllProvidersFailed
+    err = AllProvidersFailed("planner", ["groq:openai/gpt-oss-120b: tokens-per-minute limit",
+                                         "ollama:llama3.2: could not connect"])
+    brief = run(tmp_path, FakeSearcher(), FakeChat(err, err))
+    note = brief.company_part.note
+    assert "tokens-per-minute limit" in note and "could not connect" in note
 
 
 def test_tavily_failure_gives_no_research_and_is_not_cached(tmp_path):
