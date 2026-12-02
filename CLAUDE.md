@@ -40,4 +40,5 @@ A mock interviewer agent. It interviews a candidate (text first, voice later), a
 - Supabase CLI is a project dev dependency (`supabase` in package.json), not a global install. Run every Supabase command as `npx supabase ...` from the repo root. Never install it globally or through Scoop.
 - `.env` and every `.env.*` file except `.env.example` are secret and must never be committed or printed.
 - Supabase project: ref `your-project-ref`, region ap-south-1. `.env` uses the new key types: `SUPABASE_PUBLISHABLE_KEY` (safe for the browser) and `SUPABASE_SECRET_KEY` (server only).
+- LangSmith account is in the APAC region. `LANGSMITH_ENDPOINT=https://apac.api.smith.langchain.com` must be set, or every LangSmith call gets 403 Forbidden, the same answer as an invalid key.
 - Supabase returns 401 for the secret key on any request with a browser-like User-Agent (PowerShell Invoke-WebRequest sends "Mozilla/5.0" by default). Set a plain User-Agent when testing it from scripts.
