@@ -1,4 +1,4 @@
-"""Step 2.3: skills from transcripts, the planner's memory and the memory rules. Fakes only, costs nothing."""
+"""Steps 2.3 and 3.1: skills from the grader's scores, the planner's memory and the memory rules. Fakes only."""
 
 import json
 import re
@@ -12,8 +12,8 @@ from app.memory.memory import (
     summary_text,
 )
 from app.memory.skills import (
-    MAX_EVIDENCE, RECENT_SESSIONS, SKILLS, TAGS, level, point_results, question_skills, rebuild, skills_for_point,
-    weak_skills,
+    DIMENSION_TOPICS, DIMENSIONS, MAX_EVIDENCE, RECENT_SESSIONS, SKILLS, TAGS, level, question_skills, rebuild,
+    skills_for_point, weak_skills, weak_topics,
 )
 from app.planning.bank import load_bank
 from app.planning.planner import fallback_plan, format_plan, plan_round
@@ -93,68 +93,70 @@ def test_points_map_to_the_skills_they_name():
     assert skills_for_point("Gives an example") == []  # unmapped points are ignored
 
 
-def test_level_is_one_plus_four_times_the_share_shown():
-    assert [level(0, 4), level(1, 4), level(2, 4), level(3, 4), level(4, 4)] == [1, 2, 3, 4, 5]
+# --- levels from the grader's scores ---------------------------------------------------------------
 
 
-# --- covered, missed and unknown -------------------------------------------------------------------
+def grade(qid, dim, score, turn="t002", verified=True, low=False):
+    return {"question_id": qid, "dimension": dim, "score": score, "turn_id": turn, "verified": verified,
+            "low_confidence": low, "reason": "r", "quote": "a checked quote here" if verified else None,
+            "graded_by": "fake"}
 
 
-def test_complete_covers_every_point_and_missing_points_are_missed():
+def graded(s, *rows):
+    s["grades"] = list(rows)
+    return s
+
+
+def test_level_is_the_average_rounded_half_up():
+    assert [level([1]), level([2, 3]), level([3, 3, 4]), level([4, 5]), level([5])] == [1, 3, 3, 5, 5]
+
+
+def test_only_checked_scores_count_in_levels():
     mq = metric_q()
-    miss = [p for p in mq.strong_answer if "metrics" in skills_for_point(p)][:1]
-    s1 = session("s1", [(mq.id, "answered", "complete", [])])
-    s2 = session("s2", [(mq.id, "answered", "vague_or_shallow", miss)])
-    assert all(r["shown"] for r in point_results(s1))
-    missed = [r for r in point_results(s2) if not r["shown"]]
-    assert missed and {r["skill"] for r in missed} == set(skills_for_point(miss[0]))
-    assert missed[0]["turn_id"] == "t002"  # the evidence points at the answer
-
-
-@pytest.mark.parametrize("status,label", [("answered", "off_topic"), ("answered", "dont_know"),
-                                          ("skipped", "skip_request"), ("timed_out", "vague_or_shallow")])
-def test_off_topic_dont_know_skipped_and_timed_out_miss_every_point(status, label):
-    mq = metric_q()
-    rows = point_results(session("s", [(mq.id, status, label, [])]))
-    assert rows and not any(r["shown"] for r in rows)
-
-
-def test_a_question_moved_on_from_after_i_do_not_know_misses_every_point():
-    # Found in the 2.3 demo: two "I do not know" answers end as status "unanswered".
-    mq = metric_q()
-    rows = point_results(session("s", [(mq.id, "unanswered", "dont_know", [])]))
-    assert rows and not any(r["shown"] for r in rows)
-
-
-def test_vague_with_nothing_missing_and_unreached_questions_are_left_out():
-    mq = metric_q()
-    assert point_results(session("s", [(mq.id, "answered", "vague_or_shallow", [])])) == []
-    assert point_results(session("s", [(mq.id, "pending", None, [])])) == []
-
-
-# --- rebuilding levels --------------------------------------------------------------------------------
+    s = graded(session("s", [(mq.id, "answered", "complete", [])]),
+               grade(mq.id, "impact", 5), grade(mq.id, "impact", 1, verified=False),
+               grade(mq.id, "depth", 1, low=True))
+    levels = rebuild([s])
+    assert levels["impact"] == {"level": 5, "scores": 1, "average": 5.0, "evidence": [["s", "t002"]]}
+    assert "depth" not in levels  # low confidence never counts
 
 
 def test_rebuild_uses_only_the_last_ten_sessions_and_keeps_ten_turns_of_evidence():
     mq = metric_q()
-    good = [session(f"new{i}", [(mq.id, "answered", "complete", [])], day=20 - i) for i in range(RECENT_SESSIONS)]
-    old_bad = [session(f"old{i}", [(mq.id, "skipped", "skip_request", [])], day=1) for i in range(5)]
+    good = [graded(session(f"new{i}", [(mq.id, "answered", "complete", [])], day=20 - i), grade(mq.id, "impact", 5))
+            for i in range(RECENT_SESSIONS)]
+    old_bad = [graded(session(f"old{i}", [(mq.id, "answered", "complete", [])], day=1), grade(mq.id, "impact", 1))
+               for i in range(5)]
     levels = rebuild(good + old_bad)  # newest first, like recent_sessions returns them
-    assert levels["metrics"]["level"] == 5  # the old bad sessions are past the window
-    assert len(levels["metrics"]["evidence"]) == MAX_EVIDENCE
-    assert all(sid.startswith("new") for sid, _ in levels["metrics"]["evidence"])
+    assert levels["impact"]["level"] == 5  # the old bad sessions are past the window
+    assert len(levels["impact"]["evidence"]) == MAX_EVIDENCE
+    assert all(sid.startswith("new") for sid, _ in levels["impact"]["evidence"])
 
 
-def test_a_skill_needs_two_data_points_to_be_weak():
-    levels = {"metrics": {"level": 1, "points": 1, "shown": 0}, "impact": {"level": 2, "points": 4, "shown": 1},
-              "strategy": {"level": 5, "points": 9, "shown": 9}}
-    assert weak_skills(levels) == ["impact"]
+def test_a_dimension_needs_two_scores_to_be_weak():
+    levels = {"impact": {"level": 1, "scores": 1, "average": 1.0}, "depth": {"level": 2, "scores": 4, "average": 2.0},
+              "structure": {"level": 5, "scores": 9, "average": 5.0}}
+    assert weak_skills(levels) == ["depth"]
 
 
-def test_on_a_tie_the_skill_with_more_evidence_is_weaker():
-    levels = {"user_understanding": {"level": 1, "points": 2, "shown": 0},
-              "metrics": {"level": 1, "points": 7, "shown": 0}}
-    assert weak_skills(levels) == ["metrics", "user_understanding"]
+def test_on_a_tie_the_lower_average_then_more_scores_is_weaker():
+    levels = {"structure": {"level": 3, "scores": 2, "average": 3.0},
+              "impact": {"level": 3, "scores": 7, "average": 3.0},
+              "depth": {"level": 3, "scores": 2, "average": 2.5}}
+    assert weak_skills(levels) == ["depth", "impact", "structure"]
+
+
+def test_weak_dimensions_map_to_question_topics_for_the_planner():
+    assert weak_topics(["impact", "structure", "ownership"]) == ["metrics", "impact", "ownership", "stakeholders"]
+    assert set(DIMENSION_TOPICS) == set(DIMENSIONS)
+    assert all(t in TAGS for ts in DIMENSION_TOPICS.values() for t in ts)
+    sessions = [graded(session("s", [(metric_q().id, "answered", "complete", [])]))]
+    levels = {"impact": {"level": 2, "scores": 3, "average": 2.0}, "communication": {"level": 1, "scores": 3,
+                                                                                    "average": 1.0}}
+    memory = build_memory(sessions, levels, "Acme")
+    assert memory["weak_dimensions"] == ["communication", "impact"]
+    assert memory["weak_skills"] == ["metrics", "impact"]  # communication has no topic
+    assert "communication (level 1 of 5)" in memory["text"]
 
 
 def stored(store, *sessions_):
@@ -172,51 +174,61 @@ def stored(store, *sessions_):
                                 "triage_label": (t.get("triage") or {}).get("label"),
                                 "triage_missing": (t.get("triage") or {}).get("missing")}
                                for t in s["transcript"]])
+        store.upsert("grades", [{**g, "session_id": s["session_id"], "user_id": ME} for g in s.get("grades", [])])
     return store
 
 
-def test_refresh_is_idempotent_so_a_resave_or_sync_never_double_counts():
+def test_refresh_is_idempotent_so_a_regrade_or_sync_never_double_counts():
     mq = metric_q()
-    s = session("s1", [(mq.id, "answered", "off_topic", [])])
+    s = graded(session("s1", [(mq.id, "answered", "off_topic", [])]), grade(mq.id, "impact", 2),
+               grade(mq.id, "depth", 4))
     store = stored(Store(), s)
     first = refresh_skills(store, ME)
     stored(store, s)  # the same session saved again, as a resave or a sync does
     second = refresh_skills(store, ME)
     assert first == second
-    assert stored_levels(store, ME)["metrics"]["points"] == first["metrics"]["points"]
-    assert len(store.select("skills", ME)) == len(first)
+    assert stored_levels(store, ME)["impact"] == first["impact"]
+    assert len(store.select("skills", ME)) == len(first) == 2
 
 
-def test_recent_sessions_read_back_the_triage_from_turn_rows():
+def test_old_keyword_skill_rows_are_removed_at_the_next_refresh():
     mq = metric_q()
-    s = session("s1", [(mq.id, "answered", "vague_or_shallow", mq.strong_answer[:1])])
+    store = stored(Store(), graded(session("s1", [(mq.id, "answered", "complete", [])]), grade(mq.id, "impact", 4)))
+    store.upsert("skills", [{"user_id": ME, "skill": "metrics", "level": 2, "evidence": {"points": 3, "shown": 1}}])
+    refresh_skills(store, ME)
+    assert [r["skill"] for r in store.select("skills", ME)] == ["impact"]
+
+
+def test_recent_sessions_read_back_the_grades():
+    mq = metric_q()
+    s = graded(session("s1", [(mq.id, "answered", "complete", [])]), grade(mq.id, "impact", 3))
     [back] = recent_sessions(stored(Store(), s), ME)
-    assert point_results(back) == point_results(s)
+    assert [(g["dimension"], g["score"]) for g in back["grades"]] == [("impact", 3)]
+    assert rebuild([back]) == rebuild([s])
 
 
-def test_skills_from_a_played_session_end_to_end():
+def test_an_ungraded_session_gives_no_levels():
     from tests.test_storage import played
 
-    values = played()  # fake models: one vague answer, one complete
     store = Store()
-    upload(store, ME, values)
-    levels = refresh_skills(store, ME)
-    assert levels and all(1 <= v["level"] <= 5 for v in levels.values())
+    upload(store, ME, played())
+    assert refresh_skills(store, ME) == {}
 
 
 # --- the planner's memory --------------------------------------------------------------------------
 
 
 def test_summary_stays_under_300_words_even_with_a_long_history():
-    weak = [(s, 1) for s in list(SKILLS)[:3]]
+    weak = [(d, 1) for d in list(DIMENSIONS)[:3]]
     stories = [f"A very long story title number {i} about launching many things" for i in range(200)]
     text = summary_text(weak, stories, "Acme", {"started_at": "2026-12-03T10:00:00+00:00",
                                                 "round_type": "metrics_analytics", "company": "Acme"})
     assert len(text.split()) <= MAX_SUMMARY_WORDS
-    short = summary_text([("metrics", 2)], ["Streamly Rooms launch"], "Acme",
+    short = summary_text([("impact", 2)], ["Streamly Rooms launch"], "Acme",
                          {"started_at": "2026-12-03T10:00:00+00:00", "round_type": "metrics_analytics",
                           "company": "Acme"})
-    assert short == ("Weak skills: metrics and measurement (level 2 of 5).\n"
+    assert short == ("Weak skills: numbers and impact (level 2 of 5).\n"
+                     "Questions tagged metrics, impact work on these.\n"
                      "Stories already used with Acme: Streamly Rooms launch.\n"
                      "Last session: 3 Dec 2026, a metrics analytics round with Acme.")
 
@@ -330,13 +342,14 @@ def test_planning_goes_on_without_memory_when_supabase_is_offline(monkeypatch, c
 def test_memory_command_shows_levels_stories_sessions_and_the_planner_summary(monkeypatch, capsys):
     mq = metric_q()
     s = session("s1", [(mq.id, "answered", "off_topic", []), ("ma-02", "answered", "dont_know", [])], day=3)
+    graded(s, grade(mq.id, "impact", 1), grade("ma-02", "impact", 1, turn="t004"))
     s["summary"] = {"answered": 2, "questions": 2, "stories_used": [{"title": "Streamly Rooms launch"}]}
     store = stored(Store(), s)
     refresh_skills(store, ME)
     monkeypatch.setattr(cli, "_store_and_user", lambda: (store, ME))
     assert cli.main(["memory"]) == 0
     out = capsys.readouterr().out
-    assert "metrics and measurement" in out and "level 1" in out
+    assert re.search(r"numbers and impact\s+level 1  \(average 1.0 from 2 checked score", out)
     assert "Acme: Streamly Rooms launch" in out
     assert "What the planner would read for Acme" in out and "Weak skills: " in out
     assert f"Not asked again (from your last 3 sessions): {mq.id}, ma-02" in out
@@ -344,7 +357,7 @@ def test_memory_command_shows_levels_stories_sessions_and_the_planner_summary(mo
 
 def test_delete_my_data_removes_skills_and_stories_too(tmp_path):
     mq = metric_q()
-    store = stored(Store(), session("s1", [(mq.id, "answered", "off_topic", [])]))
+    store = stored(Store(), graded(session("s1", [(mq.id, "answered", "off_topic", [])]), grade(mq.id, "impact", 2)))
     refresh_skills(store, ME)
     store.upsert("stories", [{"story_id": "x", "user_id": ME, "title": "t", "status": "draft"}])
     store.upsert("users", [{"user_id": OTHER}])
@@ -358,7 +371,7 @@ def test_delete_my_data_removes_skills_and_stories_too(tmp_path):
 def test_in_the_database_skills_and_stories_cascade_from_users():
     sql = " ".join(p.read_text(encoding="utf-8").lower()
                    for p in (Path(__file__).resolve().parents[2] / "supabase" / "migrations").glob("*.sql"))
-    for table in ("skills", "stories"):
+    for table in ("skills", "stories", "grades", "contests"):
         body = re.search(rf"create table (?:if not exists )?public\.{table} \((.*?)\n\);", sql, re.DOTALL).group(1)
         assert "references public.users (user_id) on delete cascade" in body, table
 
@@ -372,13 +385,14 @@ def test_tags_name_every_skill():
 
 def test_a_practice_test_is_saved_but_left_out_of_skills_and_memory():
     mq = metric_q()
-    real = session("real", [(mq.id, "answered", "complete", [])], day=2)
-    test = session("test", [(mq.id, "skipped", "skip_request", []), ("ma-02", "answered", "complete", [])], day=3)
+    real = graded(session("real", [(mq.id, "answered", "complete", [])], day=2), grade(mq.id, "impact", 5))
+    test = graded(session("test", [(mq.id, "skipped", "skip_request", []), ("ma-02", "answered", "complete", [])],
+                          day=3), grade("ma-02", "impact", 1), grade("ma-02", "depth", 1))
     test["is_test"] = True
     test["summary"] = {"stories_used": [{"title": "Streamly Rooms launch"}]}
     store = stored(Store(), real, test)
     levels = refresh_skills(store, ME)
-    assert levels["metrics"]["level"] == 5  # only the real, complete answer counts
+    assert levels == {"impact": {"level": 5, "scores": 1, "average": 5.0, "evidence": [["real", "t002"]]}}
     memory = load_memory(store, ME, "Acme")
     assert memory["avoid_ids"] == [mq.id] and memory["stories_used"] == []
     assert len(store.select("sessions", ME)) == 2  # still saved
@@ -404,8 +418,8 @@ def test_interview_has_a_practice_test_flag():
 
 def test_mark_test_flags_the_session_and_shows_levels_before_and_after(monkeypatch, capsys, tmp_path):
     mq = metric_q()
-    real = session("real", [(mq.id, "answered", "complete", [])], day=2)
-    oops = session("oops", [(mq.id, "skipped", "skip_request", [])], day=3)
+    real = graded(session("real", [(mq.id, "answered", "complete", [])], day=2), grade(mq.id, "impact", 5))
+    oops = graded(session("oops", [(mq.id, "answered", "complete", [])], day=3), grade(mq.id, "impact", 1))
     store = stored(Store(), real, oops)
     refresh_skills(store, ME)
     local = tmp_path / "oops.json"
@@ -415,8 +429,8 @@ def test_mark_test_flags_the_session_and_shows_levels_before_and_after(monkeypat
     assert cli.main(["mark-test", "oops"]) == 0
     out = capsys.readouterr().out
     before, after = out.split("Skill levels after:")
-    assert "metrics and measurement          level 3" in before
-    assert "metrics and measurement          level 5" in after
+    assert re.search(r"numbers and impact\s+level 3 ", before)
+    assert re.search(r"numbers and impact\s+level 5 ", after)
     assert store.select("sessions", ME, eq={"session_id": "oops"})[0]["is_test"] is True
     assert json.loads(local.read_text(encoding="utf-8"))["setup"]["practice_test"] is True
     assert cli.main(["mark-test", "nope"]) == 2
@@ -436,7 +450,7 @@ def test_sync_keeps_the_practice_test_flag_from_the_local_copy(tmp_path):
 
 def test_mark_test_undo_counts_the_session_again(monkeypatch, capsys, tmp_path):
     mq = metric_q()
-    oops = session("oops", [(mq.id, "skipped", "skip_request", [])], day=3)
+    oops = graded(session("oops", [(mq.id, "answered", "complete", [])], day=3), grade(mq.id, "impact", 1))
     oops["is_test"] = True
     store = stored(Store(), oops)
     monkeypatch.setattr("app.interview.transcript.TRANSCRIPT_DIR", tmp_path)
@@ -444,4 +458,4 @@ def test_mark_test_undo_counts_the_session_again(monkeypatch, capsys, tmp_path):
     assert cli.main(["mark-test", "oops", "--undo"]) == 0
     assert "as a real session again" in capsys.readouterr().out
     assert store.select("sessions", ME)[0]["is_test"] is False
-    assert stored_levels(store, ME)["metrics"]["level"] == 1
+    assert stored_levels(store, ME)["impact"]["level"] == 1

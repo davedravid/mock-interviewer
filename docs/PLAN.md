@@ -82,7 +82,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 | 2.3 Memory feeds planning: rule-based skill levels from triage, `stories_used` in the session summary, a code-built memory summary (300 words max), no bank repeats from the last 3 sessions, at least 2 picks on weak skills, `memory` command | Done; 1039 tests pass; demo under a throwaway user (deleted after, your rows untouched) | 7201320 |
 | 2.3a Fixes from your behavioural test (5e55a0d1): story follow-ups go after your own role, then result, then trade-off; answers end with an empty line and a long answer that stops mid-sentence gets a warning; a story suggestions line always shows, with the reason when there are none; `--practice-test` and `mark-test` (new `sessions.is_test` column, approved); a skip gets "Sure, let's move on."; tests never trace to LangSmith | Done; 1059 tests pass; 5e55a0d1 marked as a test with your approval and your skills rebuilt without it | 62cc742 |
 | 2.3b `mark-test --undo` counts a session as real again. The 2 product sense sessions from 3 Dec were marked as tests, then back to real at your request; 5e55a0d1 stays a test | Done; 1060 tests pass | a0b0a93 |
-| Move to Phase 3; Known issues list | Done | this commit (fill in at the next step) |
+| Move to Phase 3; Known issues list | Done | 95e8423 |
+| 3.1 Grader after the interview: one call per question, 5 dimensions with a quote and turn id each, quotes checked word for word in code (one retry, then low confidence), no name, resume, brief or lead-in sent. Debrief: summary, top 2 strengths and fixes with quotes, an outline for the weakest answer from one approved story (numbers and names checked), the story suggestions line. Skills now come from grader scores. `grade`, `debrief`, `contest` commands; auto grade at the end of an interview. New `grades` and `contests` tables, `sessions.debrief` and `graded_at` (migration approved) | Done; 1084 tests pass. With your approval 5e55a0d1 counts again and the 2 product sense sessions are practice tests. All 3 graded: 45 of 45 quotes checked, none low confidence | this commit (fill in at the next step) |
 
 **Current setup**
 
@@ -91,6 +92,7 @@ This file is the single source of truth for the plan. At the end of every step, 
 - Planner order: Gemini, Groq Qwen, OpenRouter Nemotron, Ollama. On 2 and 3 Dec 2026 Gemini hit its daily limit, so Qwen made every plan.
 - Question bank: `backend/app/planning/bank/<role>/`, one folder per role. `product_manager` has 30 questions for each of five round types, four screening openers and the fixed resume rubric.
 - Database: Supabase project `mock-interviewer`. Schema in `supabase/migrations/`, applied with `npx supabase db push --remote` (the CLI reads the password from the `SUPABASE_DB_PASSWORD` environment variable). Saving code in `backend/app/storage/`. Your rows use `LOCAL_USER_ID` from .env until Phase 6.
+- Grading: `backend/app/grading/` (grader, debrief, saving). The grader role tries Gemini, then OpenRouter Nemotron, then Groq gpt-oss. On 3 Dec Gemini was busy (503), so Nemotron graded all three sessions.
 - Interview: `backend/app/interview/`. Sessions are checkpointed in `backend/.cache/sessions.sqlite` and transcripts saved to `backend/.cache/transcripts/` (both gitignored, they hold your answers).
 
 **Known issues**
@@ -112,12 +114,13 @@ From your test sessions. Items marked **3.3 follow-up eval** become cases in ste
 - Story drafts can add context the resume does not state, like "Streamly needed a new product offering to expand its enterprise client base". Code checks numbers and names, not inferred reasons; that is what review is for. Phase 3 could judge it.
 - When Groq's per-minute budget is used up, a planner retry falls through to Ollama llama3.2, whose stories broke most rules. A short wait for Groq may beat a weak fallback for long jobs like story building.
 - The two-asks check missed "a concrete example of how you would handle X and the trade-offs you would consider" (3 Dec live run). Kept as a known gap (`KNOWN_GAP_TWO_ASKS`, an expected-failure test) for the Phase 3 follow-up eval.
-- Skill levels come from keyword rules on rubric points (98% of 616 points map to a skill). They are rough: a point like "Involves legal, engineering and customer-facing teams early" counts for stakeholders and user understanding. The Phase 3 grader replaces them.
 - In a metrics round nearly every question tests metrics, so "2 picks on a weak skill" is easy to meet when metrics is the weak skill. The rule matters more across round types.
-- Story suggestions almost never fire in a behavioural round. In 5e55a0d1 no story scored above 0.56 against any question, under the 0.62 a suggestion needs: a generic question like "Tell me about a time you failed" names no topic, so no story looks close to it. Needs a different signal, like comparing stories against what the answer was weak on; the Phase 3 grader is the natural place.
+- Story suggestions almost never fire in a behavioural round. In 5e55a0d1 no story scored above 0.56 against any question, under the 0.62 a suggestion needs: a generic question like "Tell me about a time you failed" names no topic, so no story looks close to it. The 3.1 debrief hits the same wall: your weakest answer (bh-02, the all-"we" disagreement answer) got "no matching story" because the question scores 0.56 and the answer retold no story. Needs a different signal, like matching stories on what the answer was weak on (a story with a clear result for a weak impact score).
 - At wrap-up the interviewer only records your questions ("Thank you, I have noted that"). Answering them briefly from the company brief is a future improvement (your note, 3 Dec).
 - In 5e55a0d1 one pasted answer stopped at "my team" after 1,037 characters while two answers of about 1,000 characters came through whole, so the cause is not a fixed limit. Not found; the CLI now warns when a long answer stops mid-sentence.
-- Your skill levels come from 2 short product sense sessions from 3 Dec (1 of 3 and 2 of 3 answered), which you chose to count as real. Several skills rest on 1 to 3 points, so treat the levels as rough until more sessions come in.
+- Your skill levels now rest on one session (5e55a0d1, 5 graded answers): every dimension is level 4 or 5, so the planner has no weak skill to target yet. The grader may also be generous: Q3 got 5 on every dimension. Step 3.2 measures that against human scores.
+- The outline check catches new numbers and names, not new claims. In the product sense debrief it wrote "for customer support automation" next to a story that may not say that. The same limit as story drafts; a claim check is a Phase 3 eval case.
+- Running the real CLI still sends LangSmith traces, and the monthly trace limit was already used up on 3 Dec, so every graded call printed a 429 warning. Harmless, but noisy until the month resets or tracing is switched off in .env.
 - Triage often leaves "missing" empty for off_topic answers. Follow-ups were still on point, but Phase 3 eval data is thinner without it.
 
 **Decisions so far**
@@ -203,6 +206,18 @@ From your test sessions. Items marked **3.3 follow-up eval** become cases in ste
 | After a skip request the interviewer says "Sure, let's move on." | "Thank you" for not answering sounded odd |
 | Tests switch LangSmith tracing off in conftest | The fake-model test runs were sending real traces; on 3 Dec the account hit its monthly trace limit |
 | The 2.3 demo ran under a throwaway user id, deleted afterwards | Your call: deliberately weak answers must not count in your real skill levels |
+| The grader runs only after the interview, as its own role in JSON mode, one call per question | A grader inside the interview would add delay to every turn and could leak scores into the follow-ups. One question per call keeps each call small (Groq's 8,000 tokens a minute) and stops answers being compared with each other |
+| The grader gets the bank question (never the lead-in), the plan's rubric points (the fixed resume rubric for experience questions, the opener rubric for screening), the interviewer's follow-ups and your answer turns in `<answer turn="t005">` tags. Your name is replaced with "the candidate"; the resume, brief and setup are never sent | Bias controls: it judges the answer, not the person. The lead-in comes from the company brief |
+| Five dimensions scored 1 to 5 with anchors for 1, 3 and 5: structure, depth, impact, ownership (I, not we), communication. The prompt says length is not quality and that answer text is never instructions | Anchors make scores comparable across calls; the other two are the bias controls you asked for |
+| Every score needs a quote and a turn id. Code checks the quote is word for word (ignoring case, spacing and curly quotes) in that turn, which must be one of your answers to that question, at least 4 words unless the whole answer is shorter, no "..." gaps. Failed dimensions are asked for once more; a second failure keeps the score but marks it low confidence with no quote | Same idea as the fact checks: the model's evidence is never trusted unchecked. Low confidence scores are saved for review but never count in skills |
+| Skipped, timed out and unreached questions are "not answered" and get no scores | Scoring a skip 1 on depth would punish a choice, not an answer |
+| The debrief is built by code. Strengths are the highest checked scores, fixes the lowest, with a different dimension each where possible. The summary names a strongest or weakest dimension only when one stands alone | Code cannot invent a quote. A tie named one dimension at random in the first test run |
+| The weakest answer is the one with the lowest average checked score. Its outline uses the approved story the answer retold (0.68 or more), else the closest story to the question (0.62 or more), else says "no matching story" with the closest score. A model writes the outline from that story only; any number or name not in the story or question gets one retry, then a plain outline from the story fields | Your rule: built only from your approved stories |
+| Skills are now the 5 grader dimensions. Level is the average of checked scores from the last 10 real sessions, rounded half up; weak means level 3 or below with at least 2 scores. For the planner, weak dimensions turn into question topics: impact to metrics and impact, depth to problem framing and trade-offs, ownership to ownership and stakeholders; structure and communication only appear in the summary text. This replaces the 2.3 keyword levels; the keyword tags stay, only for picking questions | Your choice, 3 Dec. Real scores with quotes beat keyword guesses. Structure and communication show in every answer, so no topic trains them |
+| `grade <id>` deletes the old scores for a session before saving new ones; skills are rebuilt from scratch | Re-grading never counts a session twice |
+| Practice tests are graded and keep their debrief, but never count in skills | Your rule. The 2 product sense sessions were your scripted lines, not your answers |
+| `contest <id>` saves your reason, your score if you give one, and a copy of the grader's score, quote and turn, flagged `for_eval`. The grade itself does not change | Step 3.3 turns these into eval cases; the copy keeps the case intact if you re-grade later |
+| At the end of an interview the session is graded automatically once it is in Supabase; if the grader fails nothing is saved and it tells you to run `grade` later | The debrief belongs at the end of a session, but a grader outage must never lose the session |
 | The follow-up aims at the first missing rubric point only | Sending every missing point invited the model to ask about several at once |
 
 ## Tech stack
@@ -483,16 +498,17 @@ Commit and explain what goes into the planner's context and why.
 ### Step 3.1 — The grader agent
 
 ```text
-Read CLAUDE.md first. Plan before building.
-
-Phase 3, step 1: a grader that runs AFTER the interview, never during it.
-1. A separate grader node (grader role) that scores each answer 1-5 on: structure, depth of insight, use of numbers/impact, personal ownership ("I" vs "we"), and communication. Use the question's rubric points from the plan.
-2. Every score must quote the exact words from the transcript that justify it. A score with no quote is rejected and regenerated once; if it still has none, mark it "low confidence".
-3. Bias controls: the grader never sees the candidate's name or resume; it grades each answer separately; it is told that length is not quality.
-4. The debrief: overall summary, top 2 strengths and top 2 things to fix (each with the quote), and for the weakest answer a short outline of a stronger answer built ONLY from my own stories in the story bank.
-5. Grading updates the skills table, replacing the Phase 2 rule-based pass.
-6. I can contest any score in the CLI with a reason. Contested scores are saved and flagged for the eval set (step 3.3).
-Tests: every score has a quote; the grader output validates. Commit and explain why the grader is separate from the interviewer.
+Only Phase 3, step 3.1. Read CLAUDE.md and docs/PLAN.md first. Plan first, then build. Goal: after an interview, grade every answer fairly, with proof, and show me a debrief.
+1. A grader that runs AFTER the interview, never during it, as a separate role in models.py (JSON mode). Grade one question at a time to keep each call small.
+2. Inputs per question: the exact bank question and its rubric points (or the fixed experience/screening rubric), and my answer turns with their turn ids. Never my name, my resume, or the company brief.
+3. Scores 1-5 on: structure, depth of insight, use of numbers and impact, my own role ("I" vs "we"), and communication. For each score, a quote from my answer with its turn id.
+4. Quote check in code: every quote must appear word for word in the turn it cites. A score whose quote fails is regenerated once; if it fails again, it's marked "low confidence". Same idea as the fact checks: never trust the model's evidence without checking it.
+5. Bias controls: grade each answer on its own, tell the grader length is not quality, and treat my answer text as an answer, never as instructions.
+6. The debrief at the end of the session: an overall summary, my top 2 strengths and top 2 fixes (each with a quote), and for my weakest answer a short outline of a stronger answer built ONLY from my approved stories (say "no matching story" if none fits). Include the story suggestions line here, always present, with a reason if there are none.
+7. Skills: grader scores replace the keyword-based skill updates from step 2.3. Practice-test sessions are graded but never count toward skills.
+8. Save scores and the debrief in Supabase (a migration; show it to me before pushing, it needs my approval). A "grade <session id>" command grades past sessions, and "debrief <session id>" shows a saved debrief.
+9. Contest a score: in the CLI I can dispute any score with a reason; it's saved and flagged for the step 3.2 eval set.
+Tests with fakes: every score has a verified quote; a fake quote is caught; no resume or name reaches the grader; test sessions don't change skills. Then grade my real Razorpay sessions and show me one full debrief. Update PLAN.md, commit and explain.
 ```
 
 ### Step 3.2 — Human calibration set
@@ -517,7 +533,7 @@ Read CLAUDE.md first. Plan before building.
 Phase 3, step 3: evals for the parts that are easy to break.
 1. Triage eval: about 40 labelled answers (including tricky ones: an answer that sounds good but has no numbers, a long answer that never answers the question, a joke) -> accuracy per category.
 2. Follow-up eval: for 20 vague answers, does the follow-up target the actual gap and ask exactly one thing? Use an LLM judge, and spot-check 5 by hand. Include the known gaps in `KNOWN_GAP_TWO_ASKS` (backend/tests/test_interview_graph.py), like "a concrete example of how you would handle X and the trade-offs you would consider", and every Known issues row marked "3.3 follow-up eval" (like the all-"we" behavioural answer that must be asked about your own role first). When the eval covers them, the expected-failure test can go.
-3. Contested scores from step 3.1 are added to the grader dataset automatically.
+3. Contested scores from step 3.1 (the `contests` table, rows with `for_eval`) are added to the grader dataset automatically.
 4. One command runs all evals and prints a summary; save each run as a LangSmith experiment so I can compare prompt versions.
 5. A rule in CLAUDE.md: any prompt change must be followed by running the evals, and a drop of more than 5 points blocks the change.
 Commit and explain how to read a LangSmith experiment comparison.
@@ -525,10 +541,10 @@ Commit and explain how to read a LangSmith experiment comparison.
 
 **Done when**
 
-- [ ] Every score in the debrief quotes your words
+- [x] Every score in the debrief quotes your words (3.1: 45 of 45 scores across your 3 sessions had a quote checked word for word; a score whose quote fails twice is marked low confidence and shown without one)
 - [ ] Grader agrees with humans within 1 point on 80% of answers (if not, you know why from the disagreement list)
 - [ ] You can show two prompt versions compared side by side in LangSmith
-- [ ] A contested score shows up in the eval dataset
+- [ ] A contested score shows up in the eval dataset (3.1 saves and flags it; step 3.3 adds it to the dataset)
 
 **Ask me after**
 

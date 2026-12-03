@@ -1,23 +1,18 @@
-"""Skill levels, worked out by rules from your past answers.
+"""Skill levels from the grader's scores, and the topic tags the planner uses.
 
-Every rubric point in the question bank maps to one or more PM skills by
-keyword rules (SKILL_RULES). A point that matches no rule is ignored.
+Since step 3.1 a skill level is one of the grader's five dimensions
+(structure, depth, impact, own role, communication). Its level is the
+average of your scores on it from the last RECENT_SESSIONS real sessions,
+rounded half up. Only scores whose quote was checked word for word count;
+low confidence scores and practice tests never do. Levels are rebuilt
+from scratch every time, so grading a session again never counts it twice.
 
-After each answer, triage lists the rubric points the answer missed. That
-gives one data point per rubric point:
-- covered: the last answer on the question covered it. A "complete" answer
-  covers every point; a vague or shallow one covers the points not listed
-  as missing.
-- missed: triage listed it as missing. An off-topic or "I do not know"
-  answer, a skipped question and a timed-out question miss every point.
-  A question the interviewer moved on from ("unanswered") is judged by
-  its last answer, like an answered one.
-- unknown, left out: a vague or shallow answer with an empty missing list,
-  any other label, and questions never reached.
-
-Levels come from the last RECENT_SESSIONS sessions only and are rebuilt
-from scratch every time, so saving or syncing a session again never
-counts it twice.
+The planner picks questions by topic, not by dimension. Every bank
+question carries topic tags from keyword rules on its rubric points
+(SKILL_RULES, like "metrics" or "trade-offs"). DIMENSION_TOPICS says which
+topics give practice on a weak dimension. Structure and communication
+show in every answer, so they map to no topic and only appear in the
+summary the planner reads.
 """
 
 from __future__ import annotations
@@ -82,15 +77,26 @@ SKILL_RULES = {
 _COMPILED = {s: re.compile(p, re.IGNORECASE) for s, p in SKILL_RULES.items()}
 
 RECENT_SESSIONS = 10  # levels come from this many recent sessions
-MAX_EVIDENCE = 10  # (session_id, turn_id) pairs kept per skill
-MIN_POINTS_FOR_WEAK = 2  # a skill needs this many data points before it can count as weak
+MAX_EVIDENCE = 10  # (session_id, turn_id) pairs kept per dimension
+MIN_SCORES_FOR_WEAK = 2  # a dimension needs this many scores before it can count as weak
 WEAK_AT = 3  # level 3 or below is weak
 
-ALL_MISSED_LABELS = ("off_topic", "dont_know")
-ALL_MISSED_STATUSES = ("skipped", "timed_out")
-# "unanswered" is a question the interviewer moved on from after non-answers
-# (like "I do not know" twice), so its last answer is still judged.
-JUDGED_STATUSES = ("answered", "unanswered")
+# The grader's five dimensions, as skills.
+DIMENSIONS = {
+    "structure": "structure",
+    "depth": "depth of insight",
+    "impact": "numbers and impact",
+    "ownership": "own role (I, not we)",
+    "communication": "communication",
+}
+# Which question topics give practice on each dimension.
+DIMENSION_TOPICS = {
+    "impact": ["metrics", "impact"],
+    "depth": ["problem_framing", "trade_offs"],
+    "ownership": ["ownership", "stakeholders"],
+    "structure": [],
+    "communication": [],
+}
 
 
 def skills_for_point(point: str) -> list[str]:
@@ -108,80 +114,45 @@ def question_skills(rubric: list[str], limit: int = 3) -> list[str]:
     return sorted(count, key=lambda s: (-count[s], order.index(s)))[:limit]
 
 
-def _last_answer(transcript: list[dict[str, Any]], question_id: str) -> dict[str, Any] | None:
-    answers = [t for t in transcript if t["speaker"] == "candidate" and t.get("question_id") == question_id
-               and t.get("triage")]
-    return answers[-1] if answers else None
-
-
-def _last_turn(transcript: list[dict[str, Any]], question_id: str) -> dict[str, Any] | None:
-    turns = [t for t in transcript if t.get("question_id") == question_id]
-    return turns[-1] if turns else None
-
-
-def point_results(values: dict[str, Any]) -> list[dict[str, Any]]:
-    """One row per rubric point with a known result: skill, shown (covered) or not, and the turn it came from."""
-    plan = values.get("plan") or {}
-    rubrics = {q["bank_id"]: q.get("rubric") or [] for q in plan.get("questions", [])}
-    transcript = values.get("transcript") or []
-    out = []
-    for record in values.get("questions") or []:
-        qid, status = record["question_id"], record["status"]
-        rubric = rubrics.get(qid, [])
-        answer = _last_answer(transcript, qid)
-        if status in ALL_MISSED_STATUSES:
-            missed, turn = set(rubric), answer or _last_turn(transcript, qid)
-        elif status in JUDGED_STATUSES and answer:
-            t = answer["triage"]
-            if t["label"] == "complete":
-                missed = set()
-            elif t["label"] in ALL_MISSED_LABELS:
-                missed = set(rubric)
-            elif t["label"] == "vague_or_shallow" and t.get("missing"):
-                missed = set(t["missing"]) & set(rubric)
-            else:
-                continue  # unknown: no clear signal
-            turn = answer
-        else:
-            continue  # not reached, or no answer to judge
-        if turn is None:
-            continue
-        for point in rubric:
-            for skill in skills_for_point(point):
-                out.append({"skill": skill, "shown": point not in missed, "session_id": values["session_id"],
-                            "turn_id": turn["turn_id"], "at": turn.get("timestamp") or ""})
-    return out
-
-
-def level(shown: int, total: int) -> int:
-    """1 to 5: 1 + 4 x the share of points shown, rounded."""
-    return 1 + round(4 * shown / total) if total else 1
+def level(scores: list[int]) -> int:
+    """The average score, rounded half up (3.5 is 4)."""
+    return int(sum(scores) / len(scores) + 0.5) if scores else 1
 
 
 def rebuild(sessions: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Skill levels from these sessions (newest first, at most RECENT_SESSIONS are used).
+    """Levels from these sessions' grades (newest first, at most RECENT_SESSIONS are used).
 
-    Returns {skill: {"level", "shown", "points", "evidence": [[session_id, turn_id], ...]}}.
+    Each session carries "grades": rows from the grades table. Returns
+    {dimension: {"level", "scores", "average", "evidence": [[session_id, turn_id], ...]}}.
     """
-    rows = [r for values in sessions[:RECENT_SESSIONS] for r in point_results(values)]
-    rows.sort(key=lambda r: r["at"], reverse=True)
     out: dict[str, dict[str, Any]] = {}
-    for r in rows:
-        s = out.setdefault(r["skill"], {"shown": 0, "points": 0, "evidence": []})
-        s["points"] += 1
-        s["shown"] += r["shown"]
-        pair = [r["session_id"], r["turn_id"]]
-        if pair not in s["evidence"] and len(s["evidence"]) < MAX_EVIDENCE:
-            s["evidence"].append(pair)
-    for s in out.values():
-        s["level"] = level(s["shown"], s["points"])
-    return {k: out[k] for k in SKILLS if k in out}
+    for values in sessions[:RECENT_SESSIONS]:
+        for g in sorted(values.get("grades") or [], key=lambda g: g.get("turn_id") or "", reverse=True):
+            if not g.get("verified") or g.get("low_confidence") or g["dimension"] not in DIMENSIONS:
+                continue
+            d = out.setdefault(g["dimension"], {"all": [], "evidence": []})
+            d["all"].append(g["score"])
+            pair = [values["session_id"], g["turn_id"]]
+            if g.get("turn_id") and pair not in d["evidence"] and len(d["evidence"]) < MAX_EVIDENCE:
+                d["evidence"].append(pair)
+    result = {}
+    for k in DIMENSIONS:
+        if k in out:
+            v = out[k]
+            result[k] = {"level": level(v["all"]), "scores": len(v["all"]),
+                         "average": round(sum(v["all"]) / len(v["all"]), 2), "evidence": v["evidence"]}
+    return result
 
 
 def weak_skills(levels: dict[str, dict[str, Any]], limit: int = 3) -> list[str]:
-    """The weakest skills with enough data, lowest level first."""
-    order = list(SKILLS)
-    weak = [s for s, v in levels.items() if v["points"] >= MIN_POINTS_FOR_WEAK and v["level"] <= WEAK_AT]
-    # Lowest level first; on a tie, the lower share shown, then the most evidence.
-    return sorted(weak, key=lambda s: (levels[s]["level"], levels[s]["shown"] / levels[s]["points"],
-                                       -levels[s]["points"], order.index(s)))[:limit]
+    """The weakest dimensions with enough scores, lowest level first."""
+    order = list(DIMENSIONS)
+    weak = [d for d, v in levels.items() if v["scores"] >= MIN_SCORES_FOR_WEAK and v["level"] <= WEAK_AT]
+    # Lowest level first; on a tie, the lower average, then the most scores.
+    return sorted(weak, key=lambda d: (levels[d]["level"], levels[d]["average"], -levels[d]["scores"],
+                                       order.index(d)))[:limit]
+
+
+def weak_topics(weak: list[str]) -> list[str]:
+    """The question topics that work on these weak dimensions, no repeats."""
+    return list(dict.fromkeys(t for d in weak for t in DIMENSION_TOPICS.get(d, [])))

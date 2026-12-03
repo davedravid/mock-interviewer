@@ -12,6 +12,9 @@
     uv run python -m app.cli interview --continue <session id>
     uv run python -m app.cli sessions
     uv run python -m app.cli show <session id>
+    uv run python -m app.cli grade <session id>
+    uv run python -m app.cli debrief <session id>
+    uv run python -m app.cli contest <session id>
     uv run python -m app.cli sync
     uv run python -m app.cli delete-my-data
     uv run python -m app.cli stories build --resume C:\\path\\cv.pdf
@@ -148,7 +151,7 @@ def _refresh_skills(quiet: bool = False) -> None:
         print(f"  Skills: not updated ({exc}). They update at the next sync.")
         return
     if not quiet:
-        print(f"  Skills: updated from your last sessions ({len(levels)} skills with data).")
+        print(f"  Skills: updated from your graded sessions ({len(levels)} of 5 with data).")
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
@@ -334,7 +337,10 @@ class _Conversation:
             print(f"  No story suggestions: {why_not or 'none found'}.")
         print("  Supabase: saved" if synced else "  Supabase: not saved yet. Run:  uv run python -m app.cli sync")
         if synced:
-            _refresh_skills()
+            print("\nGrading your answers (one call per question)...")
+            _grade_and_show(values, suggestions, why_not)
+        else:
+            print(f"  Grading waits until it is in Supabase. After sync run:  uv run python -m app.cli grade {session_id}")
         return 0
 
 
@@ -468,14 +474,18 @@ def cmd_show(args: argparse.Namespace) -> int:
     return 2
 
 
+def _level_line(v: dict | None) -> str:
+    if not v:
+        return "no data"
+    return f"level {v['level']}  (average {v['average']:.1f} from {v['scores']} checked score(s))"
+
+
 def _print_levels(title: str, levels: dict) -> None:
-    from app.memory.skills import SKILLS
+    from app.memory.skills import DIMENSIONS
 
     print(title)
-    for skill, label in SKILLS.items():
-        v = levels.get(skill)
-        print(f"  {label:32} " + (f"level {v['level']}  ({v['shown']} of {v['points']} points shown)" if v
-                                   else "no data"))
+    for d, label in DIMENSIONS.items():
+        print(f"  {label:24} {_level_line(levels.get(d))}")
 
 
 def cmd_mark_test(args: argparse.Namespace) -> int:
@@ -576,7 +586,6 @@ def cmd_delete_my_data(args: argparse.Namespace, read_line=input) -> int:
 
 def cmd_memory(args: argparse.Namespace) -> int:
     from app.memory.memory import build_memory, recent_sessions, stored_levels, stories_used
-    from app.memory.skills import SKILLS
     from app.storage.supabase_store import StoreError
 
     try:
@@ -586,16 +595,9 @@ def cmd_memory(args: argparse.Namespace) -> int:
     except StoreError as exc:
         print(f"Cannot read memory: {exc}.")
         return 1
-    print("Skill levels (1 to 5, from your last sessions):")
+    _print_levels("Skill levels (1 to 5, from the grader's checked scores in your last real sessions):", levels)
     if not levels:
-        print("  none yet: finish a session first")
-    for skill, label in SKILLS.items():
-        v = levels.get(skill)
-        if v:
-            print(f"  {label:32} level {v['level']}  ({v['shown']} of {v['points']} points shown, "
-                  f"evidence turns kept: {len(v['evidence'])})")
-        else:
-            print(f"  {label:32} no data")
+        print("  none yet: grade a session first")
     print("\nStories used, by company:")
     companies = list(dict.fromkeys(s.get("company") or "" for s in sessions))
     any_used = False
@@ -618,6 +620,136 @@ def cmd_memory(args: argparse.Namespace) -> int:
     print("  " + memory["text"].replace("\n", "\n  "))
     if memory["avoid_ids"]:
         print("Not asked again (from your last 3 sessions): " + ", ".join(memory["avoid_ids"]))
+    return 0
+
+
+# --- grading ---------------------------------------------------------------------------------
+
+
+def _grade_and_show(values: dict, suggestions: list | None = None, why_not: str | None = None,
+                    suggestions_known: bool = True) -> int:
+    """Grade a session, save scores and debrief, print the debrief and refresh skills."""
+    from app.grading.debrief import format_debrief
+    from app.grading.grader import GradeFailed
+    from app.grading.run import grade_and_save
+    from app.storage.supabase_store import StoreError
+
+    if not suggestions_known:
+        suggestions, _, why_not = _story_suggestions(values)
+    try:
+        bank = _bank()
+    except Exception:  # noqa: BLE001  the debrief says the bank could not be read
+        bank = None
+    try:
+        store, user_id = _store_and_user()
+        grades, debrief = grade_and_save(store, user_id, values, bank=bank, suggestions=suggestions,
+                                         suggestions_reason=why_not)
+    except GradeFailed as exc:
+        print(f"  Grading failed ({exc}). Nothing was saved. Try later with:  "
+              f"uv run python -m app.cli grade {values['session_id']}")
+        return 1
+    except StoreError as exc:
+        print(f"  Grades not saved: {exc}. Try later with:  uv run python -m app.cli grade {values['session_id']}")
+        return 1
+    print()
+    print(format_debrief(debrief, grades))
+    test = bool((values.get("setup") or {}).get("practice_test") or values.get("is_test"))
+    if test:
+        print("\n  This is a practice test: graded, but it never counts in your skills.")
+    _refresh_skills()
+    return 0
+
+
+def cmd_grade(args: argparse.Namespace) -> int:
+    """Grade a past session (again). Old scores for it are replaced, never added twice."""
+    from app.memory.memory import load_session
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        values = load_session(store, user_id, args.session_id)
+    except StoreError as exc:
+        print(f"Cannot read the session: {exc}.")
+        return 1
+    if values is None:
+        print(f"No session {args.session_id} in Supabase for you. If it was saved offline, run sync first.")
+        return 2
+    print(f"Grading {args.session_id} ({values['company']}, {values['round_type']}), one call per question...")
+    return _grade_and_show(values, suggestions_known=False)
+
+
+def cmd_debrief(args: argparse.Namespace) -> int:
+    from app.grading.debrief import format_debrief
+    from app.grading.run import grades_from_rows
+    from app.memory.memory import load_session
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        values = load_session(store, user_id, args.session_id)
+    except StoreError as exc:
+        print(f"Cannot read the session: {exc}.")
+        return 1
+    if values is None:
+        print(f"No session {args.session_id} in Supabase for you.")
+        return 2
+    if not values.get("debrief"):
+        print(f"Session {args.session_id} is not graded yet. Run:  uv run python -m app.cli grade {args.session_id}")
+        return 2
+    print(f"Session {args.session_id}: {values['company']}, {values['round_type']}"
+          + (", practice test" if values.get("is_test") else ""))
+    print(format_debrief(values["debrief"], grades_from_rows(values["grades"], values)))
+    return 0
+
+
+def cmd_contest(args: argparse.Namespace, read_line=input) -> int:
+    """Dispute one score with a reason. It is saved and flagged for the step 3.2 eval set."""
+    import uuid
+
+    from app.memory.memory import load_session
+    from app.memory.skills import DIMENSIONS
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        values = load_session(store, user_id, args.session_id)
+    except StoreError as exc:
+        print(f"Cannot read the session: {exc}.")
+        return 1
+    if values is None or not values.get("grades"):
+        print(f"No graded session {args.session_id} for you. Grade it first.")
+        return 2
+    position = {r["question_id"]: r["position"] for r in values["questions"]}
+    order = list(DIMENSIONS)
+    rows = sorted(values["grades"], key=lambda g: (position.get(g["question_id"], 99), order.index(g["dimension"])))
+    print(f"Scores in {args.session_id}:")
+    for n, g in enumerate(rows, 1):
+        quote = f' "{g["quote"]}" ({g["turn_id"]})' if g.get("quote") else " (no checked quote)"
+        print(f"  {n:2}. Q{position.get(g['question_id'], '?')} {DIMENSIONS[g['dimension']]}: {g['score']} of 5. "
+              f"{g.get('reason') or ''}{quote}")
+    pick = read_line("Which score do you dispute? Number, or empty to stop: ").strip()
+    if not pick:
+        print("Nothing saved.")
+        return 0
+    if not pick.isdigit() or not 1 <= int(pick) <= len(rows):
+        print(f"Pick a number from 1 to {len(rows)}. Nothing saved.")
+        return 2
+    g = rows[int(pick) - 1]
+    reason = read_line("Why is it wrong? ").strip()
+    if not reason:
+        print("A reason is needed. Nothing saved.")
+        return 2
+    mine = read_line("What score would you give, 1 to 5? (empty to skip) ").strip()
+    my_score = int(mine) if mine in ("1", "2", "3", "4", "5") else None
+    try:
+        store.upsert("contests", [{
+            "contest_id": str(uuid.uuid4()), "user_id": user_id, "session_id": args.session_id,
+            "question_id": g["question_id"], "dimension": g["dimension"], "score": g["score"], "quote": g.get("quote"),
+            "turn_id": g.get("turn_id"), "reason": reason, "my_score": my_score, "for_eval": True}])
+    except StoreError as exc:
+        print(f"Not saved: {exc}.")
+        return 1
+    print("Saved. It is flagged for the grader eval set (step 3.2). The score itself is not changed.")
     return 0
 
 
@@ -869,6 +1001,18 @@ def main(argv: list[str] | None = None) -> int:
     se.add_argument("--drafts", action="store_true", help="Search unapproved drafts too (clearly labelled)")
     se.set_defaults(func=cmd_stories_search)
     st_sub.add_parser("embed", help="Embed stories saved while Ollama was down").set_defaults(func=cmd_stories_embed)
+
+    gr = sub.add_parser("grade", help="Grade a past session and show its debrief (replaces old scores)")
+    gr.add_argument("session_id")
+    gr.set_defaults(func=cmd_grade)
+
+    db = sub.add_parser("debrief", help="Show the saved debrief of a graded session")
+    db.add_argument("session_id")
+    db.set_defaults(func=cmd_debrief)
+
+    ct = sub.add_parser("contest", help="Dispute a score with a reason (saved for the grader eval set)")
+    ct.add_argument("session_id")
+    ct.set_defaults(func=cmd_contest)
 
     mt = sub.add_parser("mark-test", help="Mark a past session as a practice test (left out of skills and memory)")
     mt.add_argument("session_id")
