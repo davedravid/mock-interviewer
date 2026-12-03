@@ -4,11 +4,20 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from langsmith import traceable
+
 from app.grading.debrief import build_debrief
 from app.grading.grader import grade_rows, grade_session
 from app.storage.supabase_store import Store
 
 
+def _trace_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
+    """Only the session id goes into the trace input; the model calls inside carry what each one saw."""
+    return {"session_id": (inputs.get("values") or {}).get("session_id")}
+
+
+# One trace per graded session: every grader call (and the outline call) nests inside it.
+@traceable(name="grade_session", process_inputs=_trace_inputs, process_outputs=lambda out: {"graded": True})
 def grade_and_save(store: Store, user_id: str, values: dict[str, Any], *, chat_factory: Callable | None = None,
                    bank=None, suggestions: list[dict[str, Any]] | None = None,
                    suggestions_reason: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
