@@ -525,6 +525,7 @@ Phase 6, step 2: multiple users.
 2. Per-user daily limits (e.g. 3 sessions a day) so one person can't use up the shared free model quota, with a clear message when reached.
 3. Resume and recordings are private to their owner; "delete my data" removes everything including stored audio.
 4. A short privacy note in the app: what's stored, where, and how to delete it.
+5. Resume text in traces: the planner sends the resume to the model for the experience and screening rounds, so it shows up in LangSmith traces today. Before anyone else uses the app, hide resume text in traces (mask the inputs of those calls) or turn tracing off for them, and add a test that a planner trace holds no resume text.
 Tests for cross-user access. Commit and explain.
 ```
 
@@ -547,6 +548,7 @@ Then, with me (not Claude Code): a one-page case study for your portfolio coveri
 
 - [ ] Claude Desktop answers "what should I practise before Friday?" from your real data
 - [ ] A second account cannot see your sessions (tested)
+- [ ] No resume text in LangSmith traces (tested)
 - [ ] 3 other people complete a session on the live site
 - [ ] Case study published on your portfolio
 

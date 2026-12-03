@@ -250,7 +250,7 @@ EXPERIENCE_PROMPT = """You write the questions for a resume deep-dive interview 
 Rules:
 1. Write {low} to {high} questions. Each one is about ONE item on the resume below. Put the id of the line it comes from (like "R7") in "resume_line".
 2. Each question asks the candidate to walk through that item: the situation, their own part, the decisions and trade-offs, the result and what they learned. One question, at most {max_words} words, speaking to the candidate as "you".
-3. Use only names, products, companies and numbers that appear in the resume. Never invent or guess a detail. If the resume gives no number, do not add one.
+3. Use only names, products, companies and numbers from the line you cite or the ## heading above it. Never bring in a detail from another line, and never invent or guess one. If the cited line gives no number, do not add one.
 4. Cover different jobs or projects. Start with the items most relevant to the target role.
 5. Suggest minutes for each question. All questions share {minutes} minutes.
 
@@ -264,7 +264,7 @@ The call already asks four fixed questions: the candidate's background, why this
 Rules:
 1. Write {low} to {high} probes. Each one checks ONE item on the resume below. Put the id of the line it comes from (like "R7") in "resume_line".
 2. A probe is a quick, friendly question a recruiter would ask to understand that item, at most 30 words, speaking to the candidate as "you".
-3. Use only names, products, companies and numbers that appear in the resume. Never invent or guess a detail. If the resume gives no number, do not add one.
+3. Use only names, products, companies and numbers from the line you cite or the ## heading above it. Never bring in a detail from another line, and never invent or guess one. If the cited line gives no number, do not add one.
 4. Pick items most relevant to the target role, from different jobs or projects.
 
 Reply with JSON only, in exactly this shape:
@@ -381,24 +381,86 @@ def _user_message(setup: SessionSetup, pool: list[BankQuestion], facts: _Facts) 
     )
 
 
-def resume_lines(text: str) -> dict[str, str]:
-    """The resume as numbered lines, R1 to Rn, cut to fit the prompt budget."""
-    out: dict[str, str] = {}
-    used = 0
-    for raw in text.splitlines():
-        line = re.sub(r"\s+", " ", raw).strip()
-        if len(line) < 3:
-            continue
-        if used + len(line) > MAX_RESUME_CHARS:
-            break
-        out[f"R{len(out) + 1}"] = line
-        used += len(line)
-    return out
+_BULLET = re.compile(r"^[●•▪◦·*\-–]\s*")
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_DATES = re.compile(rf"\b{_MONTH}\s*\d{{4}}\b|\b\d{{4}}\s*[–\-]\s*(?:\d{{4}}|now|present)\b", re.IGNORECASE)
 
 
-def _resume_message(setup: SessionSetup, lines: dict[str, str]) -> str:
-    numbered = "\n".join(f"{k}: {v}" for k, v in lines.items())
-    return f"Target role: {setup.target_role} ({setup.seniority}) at {setup.company}\n\nResume:\n{numbered}"
+class ResumeItem(BaseModel):
+    text: str  # one bullet or paragraph, with its wrapped lines joined
+    heading: str = ""  # the job heading above it, like "Product Manager | Streamly Pvt Ltd - Jan 2024 – Present"
+
+
+class ResumeLines:
+    """The resume split into items the model can cite, R1 to Rn.
+
+    PDFs wrap one bullet over several lines, so wrapped lines are joined back
+    into one item. Headings (job titles, company and date lines, section
+    names) are shown to the model but are not citable. Each item remembers
+    the heading above it, since a bullet rarely repeats the employer name.
+    """
+
+    def __init__(self, text: str):
+        raw = [re.sub(r"\s+", " ", l).strip() for l in text.splitlines()]
+        raw = [l for l in raw if len(l) >= 3]
+        self.items: dict[str, ResumeItem] = {}
+        self._order: list[tuple[str, str]] = []  # ("heading", text) or ("item", id)
+        heading: list[str] = []
+        last_kind = None
+        used = 0
+        for i, line in enumerate(raw):
+            if used + len(line) > MAX_RESUME_CHARS:
+                break
+            used += len(line)
+            next_line = raw[i + 1] if i + 1 < len(raw) else ""
+            if _BULLET.match(line):
+                kind, line = "bullet", _BULLET.sub("", line)
+            elif self._is_heading(line, next_line):
+                kind = "heading"
+            elif last_kind in ("bullet", "text"):
+                key = next(reversed(self.items))
+                self.items[key].text += " " + line  # a wrapped line
+                continue
+            else:
+                kind = "text"
+            if kind == "heading":
+                heading = heading + [line] if last_kind == "heading" else [line]
+                self._order.append(("heading", line))
+            else:
+                key = f"R{len(self.items) + 1}"
+                self.items[key] = ResumeItem(text=line, heading=" | ".join(heading))
+                self._order.append(("item", key))
+            last_kind = kind
+
+    @staticmethod
+    def _is_heading(line: str, next_line: str) -> bool:
+        letters = [c for c in line if c.isalpha()]
+        all_caps = len(letters) >= 3 and all(c.isupper() for c in letters)
+        return all_caps or bool(_DATES.search(line)) or (bool(_DATES.search(next_line)) and not _BULLET.match(next_line))
+
+    def __contains__(self, key: str) -> bool:
+        return key in self.items
+
+    def __getitem__(self, key: str) -> ResumeItem:
+        return self.items[key]
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def cited(self, key: str) -> str:
+        return f"{key}: {self.items[key].text}"
+
+    def prompt_text(self) -> str:
+        return "\n".join(f"## {v}" if kind == "heading" else f"{v}: {self.items[v].text}" for kind, v in self._order)
+
+
+def resume_lines(text: str) -> ResumeLines:
+    return ResumeLines(text)
+
+
+def _resume_message(setup: SessionSetup, lines: ResumeLines) -> str:
+    return (f"Target role: {setup.target_role} ({setup.seniority}) at {setup.company}\n\n"
+            f"Resume (lines starting with ## are headings and cannot be cited):\n{lines.prompt_text()}")
 
 
 # --- checking the model's reply ------------------------------------------------------
@@ -445,22 +507,32 @@ def _lead_in_problem(q: _DraftQuestion, facts: _Facts, setup: SessionSetup) -> s
 
 
 def _known_text(setup: SessionSetup) -> str:
-    return " ".join([setup.resume_text or "", setup.company, setup.target_role, setup.seniority])
+    """What any resume question may mention: the target company, role and seniority."""
+    return " ".join([setup.company, setup.target_role, setup.seniority])
 
 
-def _resume_problem(q: _ResumeDraftQuestion, lines: dict[str, str], known: str, max_words: int) -> str | None:
-    """Why a question written from the resume breaks a rule, or None if it can stay."""
+def _resume_problem(q: _ResumeDraftQuestion, lines: ResumeLines, known: str, max_words: int) -> str | None:
+    """Why a question written from the resume breaks a rule, or None if it can stay.
+
+    Numbers and names must come from the cited item itself or the job
+    heading above it (title, company, dates), or the target company and role.
+    Something true elsewhere in the resume is not enough: it would tie two
+    unrelated pieces of work together.
+    """
     if q.resume_line not in lines:
         return f"it cited {q.resume_line or 'no line'}, which is not a resume line"
     if len(q.question.split()) > max_words:
         return "it was too long"
-    extra = _numbers(q.question) - _numbers(known)
+    item = lines[q.resume_line]
+    allowed = " ".join([item.text, item.heading, known])
+    where = f"its cited line {q.resume_line}"
+    extra = _numbers(q.question) - _numbers(allowed)
     if extra:
-        return f"it used a number not in the resume, role or company ({', '.join(sorted(extra))})"
-    unknown = sorted(n for n in _names(q.question, first_words=True) if not _known_name(n, known))
+        return f"it used a number not in {where} ({', '.join(sorted(extra))})"
+    unknown = sorted(n for n in _names(q.question, first_words=True) if not _known_name(n, allowed))
     if unknown:
-        return f"it used a name not in the resume, role or company ({', '.join(unknown)})"
-    line_words = {w for w in _words(lines[q.resume_line]) if len(w) >= 4 and w.lower() not in _PLAIN}
+        return f"it used a name not in {where} ({', '.join(unknown)})"
+    line_words = {w for w in _words(item.text) if len(w) >= 4 and w.lower() not in _PLAIN}
     if line_words and not any(_same_word(w, x) for w in _words(q.question) for x in line_words):
         return f"it does not mention anything from its cited line {q.resume_line}"
     return None
@@ -499,7 +571,7 @@ def _build_plan(setup: SessionSetup, draft: _Draft, pool: dict[str, BankQuestion
 class _ResumeQuestions:
     """Turns a model reply into checked resume questions, swapping bad ones for bank questions."""
 
-    def __init__(self, setup: SessionSetup, role: RoleBank, lines: dict[str, str], max_words: int):
+    def __init__(self, setup: SessionSetup, role: RoleBank, lines: ResumeLines, max_words: int):
         self.setup, self.role, self.lines, self.max_words = setup, role, lines, max_words
         self.known = _known_text(setup)
         spare = role.for_round(RoundType.BEHAVIOURAL)
@@ -524,7 +596,7 @@ class _ResumeQuestions:
             out.append((PlannedQuestion(
                 position=0, bank_id=f"rq-{i:02d}", kind="resume", bank_text=q.question.strip(),
                 text=q.question.strip(), minutes=0, rubric=list(rubric.strong_answer),
-                follow_ups=list(rubric.follow_ups), resume_line=f"{q.resume_line}: {self.lines[q.resume_line]}",
+                follow_ups=list(rubric.follow_ups), resume_line=self.lines.cited(q.resume_line),
             ), q.minutes))
         return out, notes
 
@@ -668,7 +740,7 @@ def _plan_experience(setup, bank, role, chat_factory) -> RoundPlan:
     system = EXPERIENCE_PROMPT.format(low=low, high=high, max_words=MAX_RESUME_QUESTION_WORDS,
                                       minutes=question_minutes(setup.length_minutes))
     base = [SystemMessage(system), HumanMessage(_resume_message(setup, lines))]
-    token_log.info("experience prompt ~%d tokens, %d resume lines", _estimate(system + base[1].content), len(lines))
+    token_log.info("experience prompt ~%d tokens, %d resume items", _estimate(system + base[1].content), len(lines))
     checker = _ResumeQuestions(setup, role, lines, MAX_RESUME_QUESTION_WORDS)
 
     def build(data, who):
@@ -699,7 +771,7 @@ def _plan_screening(setup, bank, role, chat_factory) -> RoundPlan:
     lines = resume_lines(setup.resume_text)
     system = SCREENING_PROMPT.format(low=p_low, high=p_high)
     base = [SystemMessage(system), HumanMessage(_resume_message(setup, lines))]
-    token_log.info("screening prompt ~%d tokens, %d resume lines", _estimate(system + base[1].content), len(lines))
+    token_log.info("screening prompt ~%d tokens, %d resume items", _estimate(system + base[1].content), len(lines))
     checker = _ResumeQuestions(setup, role, lines, 30)
     openers = role.for_round(RoundType.SCREENING)[:4]
 
