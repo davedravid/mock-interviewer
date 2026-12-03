@@ -432,3 +432,16 @@ def test_sync_keeps_the_practice_test_flag_from_the_local_copy(tmp_path):
     store = Store()
     sync_unsynced(store, ME, tmp_path, load_values=lambda sid: values)  # the session database lacks the flag
     assert store.select("sessions", ME)[0]["is_test"] is True
+
+
+def test_mark_test_undo_counts_the_session_again(monkeypatch, capsys, tmp_path):
+    mq = metric_q()
+    oops = session("oops", [(mq.id, "skipped", "skip_request", [])], day=3)
+    oops["is_test"] = True
+    store = stored(Store(), oops)
+    monkeypatch.setattr("app.interview.transcript.TRANSCRIPT_DIR", tmp_path)
+    monkeypatch.setattr(cli, "_store_and_user", lambda: (store, ME))
+    assert cli.main(["mark-test", "oops", "--undo"]) == 0
+    assert "as a real session again" in capsys.readouterr().out
+    assert store.select("sessions", ME)[0]["is_test"] is False
+    assert stored_levels(store, ME)["metrics"]["level"] == 1

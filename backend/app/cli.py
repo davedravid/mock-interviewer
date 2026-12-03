@@ -479,7 +479,7 @@ def _print_levels(title: str, levels: dict) -> None:
 
 
 def cmd_mark_test(args: argparse.Namespace) -> int:
-    """Flag a past session as a practice test, then rebuild skill levels without it."""
+    """Flag a past session as a practice test (or, with --undo, as real again), then rebuild skill levels."""
     import json
 
     from app.interview.transcript import TRANSCRIPT_DIR
@@ -494,7 +494,7 @@ def cmd_mark_test(args: argparse.Namespace) -> int:
             print(f"No session {args.session_id} in Supabase for you.")
             return 2
         before = stored_levels(store, user_id)
-        store.update("sessions", user_id, {"session_id": args.session_id}, {"is_test": True})
+        store.update("sessions", user_id, {"session_id": args.session_id}, {"is_test": not args.undo})
         after = refresh_skills(store, user_id)
     except StoreError as exc:
         print(f"Cannot mark it: {exc}. Nothing was changed.")
@@ -502,11 +502,15 @@ def cmd_mark_test(args: argparse.Namespace) -> int:
     local = TRANSCRIPT_DIR / f"{args.session_id}.json"
     if local.exists():
         doc = json.loads(local.read_text(encoding="utf-8"))
-        doc["setup"]["practice_test"] = True
+        doc["setup"]["practice_test"] = not args.undo
         local.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
     s = found[0]
-    print(f"Marked {args.session_id} ({s['company']}, {s['round_type']}) as a practice test.")
-    print("It stays in your sessions but no longer counts in skill levels or memory.\n")
+    if args.undo:
+        print(f"Marked {args.session_id} ({s['company']}, {s['round_type']}) as a real session again.")
+        print("It counts in skill levels and memory.\n")
+    else:
+        print(f"Marked {args.session_id} ({s['company']}, {s['round_type']}) as a practice test.")
+        print("It stays in your sessions but no longer counts in skill levels or memory.\n")
     _print_levels("Skill levels before:", before)
     print()
     _print_levels("Skill levels after:", after)
@@ -868,6 +872,7 @@ def main(argv: list[str] | None = None) -> int:
 
     mt = sub.add_parser("mark-test", help="Mark a past session as a practice test (left out of skills and memory)")
     mt.add_argument("session_id")
+    mt.add_argument("--undo", action="store_true", help="Count the session as real again")
     mt.set_defaults(func=cmd_mark_test)
 
     m = sub.add_parser("memory", help="Your skill levels, stories used and what the planner remembers")
