@@ -6,7 +6,7 @@ A mock interviewer agent. It interviews a candidate (text first, voice later), a
 
 ## Current phase: 1
 
-The full plan is in docs/PLAN.md. Read it for context; build only the current step.
+The full plan is in docs/PLAN.md, the single source of truth. Read it for context; build only the current step.
 
 ## Phase plan
 
@@ -27,6 +27,7 @@ The full plan is in docs/PLAN.md. Read it for context; build only the current st
 - Model names live only in `backend/app/models.py`. Everything else asks for a role (interviewer, planner, grader, second_grader, embedder), never a model.
 - The embedder has no fallback. Vectors from different embedding models cannot be mixed, so changing it is a deliberate migration.
 - Do not build ahead of the current phase.
+- `docs/PLAN.md` is the single source of truth for the plan. At the end of every step, in the same commit as the step: update its progress table (step, status, commit), add any new decision with its reason to the decisions log, and adjust later steps if something we learned changes them.
 
 ## Layout
 
