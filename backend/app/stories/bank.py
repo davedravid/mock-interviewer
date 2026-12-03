@@ -180,14 +180,21 @@ class StoryBank:
 
     def suggestions(self, values: dict[str, Any]) -> list[dict[str, Any]]:
         """For each answered question: a clearly better approved story than the one used, if there is one."""
+        return self.suggestions_with_reason(values)[0]
+
+    def suggestions_with_reason(self, values: dict[str, Any]) -> tuple[list[dict[str, Any]], str | None]:
+        """The suggestions, plus why there are none when the list is empty."""
         plan = values.get("plan") or {}
         round_type = plan.get("round_type") or (values.get("setup") or {}).get("round_type")
         out = []
+        answered, closest = 0, 0.0
         for record, q, answer in self._answers(values):
+            answered += 1
             on_question = {m["story_id"]: m for m in self.search(q["bank_text"], k=20)}
             if not on_question:
-                return []  # no approved, embedded stories yet
+                return [], "none of your approved stories is embedded yet (run: stories embed)"
             best = max(on_question.values(), key=lambda m: m["similarity"])
+            closest = max(closest, best["similarity"])
             used = self.search(answer, k=1)
             used = used[0] if used and used[0]["similarity"] >= USED_MIN else None
             if best["similarity"] < FIT_MIN or (used and used["story_id"] == best["story_id"]):
@@ -204,4 +211,11 @@ class StoryBank:
             out.append({"question_id": q["bank_id"], "position": record["position"], "story_id": best["story_id"],
                         "used_story_id": used["story_id"] if used else None,
                         "similarity": round(best["similarity"], 3), "text": text})
-        return out
+        if out:
+            return out, None
+        if not answered:
+            return [], "no question was answered"
+        if closest < FIT_MIN:
+            return [], (f"no story fit any question well enough (the closest scored {closest:.2f}; "
+                        f"a suggestion needs {FIT_MIN:.2f})")
+        return [], "no story was clearly better than the one you used"

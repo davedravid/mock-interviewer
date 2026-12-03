@@ -10,7 +10,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from app import cli
-from app.stories.bank import USED_MIN, StoryBank
+from app.stories.bank import FIT_MIN, USED_MIN, StoryBank
 from app.stories.embed import DIMENSIONS, Embedder, EmbedError
 from app.stories.extract import extract_stories
 from app.storage.sessions import delete_my_data, remote_counts
@@ -386,3 +386,40 @@ def test_the_story_an_answer_retold_is_recorded_as_used():
     [used] = b.used_stories(values)
     assert used["title"] == "Streamly Rooms launch" and used["position"] == 3 and used["similarity"] >= USED_MIN
     assert b.used_stories(session_values("Tell me about a launch.", "I enjoy hiking on weekends.")) == []
+
+
+# --- a story suggestions line, always --------------------------------------------------------------------------
+
+
+def test_no_suggestion_says_why_when_no_story_fits_the_question():
+    # Session 5e55a0d1: generic behavioural questions scored at most 0.56 against every story.
+    b = approved_bank()
+    values = session_values("Tell me about a time you failed.", "I enjoy hiking on weekends.")
+    suggestions, reason = b.suggestions_with_reason(values)
+    assert suggestions == [] and reason.startswith("no story fit any question well enough")
+    assert f"needs {FIT_MIN:.2f}" in reason
+
+
+def test_no_suggestion_says_why_when_the_used_story_was_already_best():
+    b = approved_bank()
+    values = session_values("Enterprise clients needed video meetings inside Streamly. How did you launch Streamly Rooms video meetings?",
+                            "I launched Streamly Rooms video meetings for enterprise clients and signed 4 of them.")
+    assert b.suggestions_with_reason(values) == ([], "no story was clearly better than the one you used")
+
+
+@pytest.mark.parametrize("case,expected", [
+    ("no stories", "you have no approved stories yet"),
+    ("supabase down", "Supabase is unreachable"),
+    ("ollama down", "Ollama is unreachable"),
+])
+def test_the_cli_always_has_a_reason_when_there_are_no_suggestions(monkeypatch, case, expected):
+    store = Store()
+    b = bank(store) if case == "no stories" else approved_bank()
+    if case == "supabase down":
+        b.store.down = True
+    if case == "ollama down":
+        FakeModel.down = True
+    monkeypatch.setattr(cli, "_store_and_user", lambda: (b.store, ME))
+    monkeypatch.setattr("app.stories.bank.StoryBank", lambda store, user_id: b)
+    suggestions, used, reason = cli._story_suggestions(session_values("Tell me about a launch.", "I launched it."))
+    assert suggestions == [] and reason.startswith(expected)

@@ -144,6 +144,10 @@ class SessionSetup(BaseModel):
     role_id: str = "product_manager"
     role_note: str | None = None  # set when the role was not recognised
 
+    # A practice test is saved like any session but never counts in skill
+    # levels or in what the planner remembers.
+    practice_test: bool = False
+
     @field_validator("candidate_name", "target_role", "company", "seniority", mode="before")
     @classmethod
     def _strip(cls, v):

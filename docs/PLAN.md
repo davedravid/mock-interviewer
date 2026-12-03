@@ -79,7 +79,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 | 2.1a Off-topic follow-ups steer back to the question; missed two-asks line kept as a known gap for Phase 3; CLAUDE.md rule on hosted database changes | Done; 983 tests pass, 1 known gap marked | 8c611de |
 | 2.2 Story bank: pgvector stories table and `match_stories`, extractor with code checks, review, embed, search, dedupe, story suggestions after a session | Done; 1005 tests pass, live test passes; 14 drafts from your resume (4 flagged as copies), none approved yet | 9f86f83 |
 | 2.2a You approved 14 stories; the 4 flagged copies (similarity 0.92 to 0.98, no extra bullets) were deleted with your approval, leaving 10. Review now asks before approving a flagged copy | Done; 1008 tests pass | 8a3284b |
-| 2.3 Memory feeds planning: rule-based skill levels from triage, `stories_used` in the session summary, a code-built memory summary (300 words max), no bank repeats from the last 3 sessions, at least 2 picks on weak skills, `memory` command | Done; 1039 tests pass; demo under a throwaway user (deleted after, your rows untouched) | this commit (fill in at the next step) |
+| 2.3 Memory feeds planning: rule-based skill levels from triage, `stories_used` in the session summary, a code-built memory summary (300 words max), no bank repeats from the last 3 sessions, at least 2 picks on weak skills, `memory` command | Done; 1039 tests pass; demo under a throwaway user (deleted after, your rows untouched) | 7201320 |
+| 2.3a Fixes from your behavioural test (5e55a0d1): story follow-ups go after your own role, then result, then trade-off; answers end with an empty line and a long answer that stops mid-sentence gets a warning; a story suggestions line always shows, with the reason when there are none; `--practice-test` and `mark-test` (new `sessions.is_test` column, approved); a skip gets "Sure, let's move on."; tests never trace to LangSmith | Done; 1059 tests pass; 5e55a0d1 marked as a test with your approval and your skills rebuilt without it | this commit (fill in at the next step) |
 
 **Current setup**
 
@@ -100,6 +101,10 @@ This file is the single source of truth for the plan. At the end of every step, 
 - Skill levels come from keyword rules on rubric points (98% of 616 points map to a skill). They are rough: a point like "Involves legal, engineering and customer-facing teams early" counts for stakeholders and user understanding. The Phase 3 grader replaces them.
 - In a metrics round nearly every question tests metrics, so "2 picks on a weak skill" is easy to meet when metrics is the weak skill. The rule matters more across round types.
 - Your own skills table is still empty: it fills at your next finished session or sync. It was not written during step 2.3 because that changes hosted data.
+- Story suggestions almost never fire in a behavioural round. In 5e55a0d1 no story scored above 0.56 against any question, under the 0.62 a suggestion needs: a generic question like "Tell me about a time you failed" names no topic, so no story looks close to it. Needs a different signal, like comparing stories against what the answer was weak on; the Phase 3 grader is the natural place.
+- At wrap-up the interviewer only records your questions ("Thank you, I have noted that"). Answering them briefly from the company brief is a future improvement (your note, 3 Dec).
+- In 5e55a0d1 one pasted answer stopped at "my team" after 1,037 characters while two answers of about 1,000 characters came through whole, so the cause is not a fixed limit. Not found; the CLI now warns when a long answer stops mid-sentence.
+- Your skill levels now come from 2 short product sense sessions from 3 Dec (1 of 3 and 2 of 3 answered). If those were also checks rather than real practice, mark them with `mark-test`.
 - Triage often leaves "missing" empty for off_topic answers. Follow-ups were still on point, but Phase 3 eval data is thinner without it.
 
 **Decisions so far**
@@ -176,6 +181,14 @@ This file is the single source of truth for the plan. At the end of every step, 
 | Experience and screening rounds ignore memory for now | They are built from the resume and the fixed openers, not the bank |
 | If Supabase is down, the round is planned without memory and one line says so | Memory helps but must never block an interview |
 | Stories used are the approved story each answer retold (0.68 or more), saved in the session summary as `stories_used` | Same match the suggestions use, so "used" means one thing everywhere |
+| Story follow-ups (behavioural and experience rounds) go after gaps in a fixed order: your own role and decision, then the result with evidence, then the trade-off, then the rest. An answer with "we" more than twice as often as "I" counts as a role gap even when the rubric has no role point | Your rule, 3 Dec. In 5e55a0d1 an all-"we" answer got follow-ups about each side's concerns and about keeping things positive, and was never asked what you did or how it ended. bh-02's rubric has no role point, so triage could not flag it |
+| In the terminal an answer ends with an empty line; lines already waiting (a paste) always join it; commands like /quit end at once; piped input stays one line per answer | Lets you type or paste several paragraphs. A blank line inside a paste never ends the answer, because more text is already waiting |
+| An answer of 800 characters or more that ends without closing punctuation gets a "may have been cut off" note, and you can paste the rest | A cut answer was silently judged as given in 5e55a0d1 |
+| The summary always has a story suggestions line: the suggestions, or "No story suggestions" with the reason (no approved stories, not embedded, Supabase or Ollama down, nothing answered, nothing fit well enough with the closest score, or the story used was already best) | An empty summary could not tell "nothing better" from "it did not run" |
+| `--practice-test` saves a session with `sessions.is_test = true`; such sessions never count in skill levels or memory (weak skills, stories used, last session, questions not repeated). `mark-test <id>` flags an old one and shows levels before and after | Test runs must not move your real levels. A real column, not a JSON flag, because memory filters on it |
+| The local copy keeps the practice test flag and `sync` applies it | sync reads the session database first, which does not have a flag set later by mark-test |
+| After a skip request the interviewer says "Sure, let's move on." | "Thank you" for not answering sounded odd |
+| Tests switch LangSmith tracing off in conftest | The fake-model test runs were sending real traces; on 3 Dec the account hit its monthly trace limit |
 | The 2.3 demo ran under a throwaway user id, deleted afterwards | Your call: deliberately weak answers must not count in your real skill levels |
 | The follow-up aims at the first missing rubric point only | Sending every missing point invited the model to ask about several at once |
 

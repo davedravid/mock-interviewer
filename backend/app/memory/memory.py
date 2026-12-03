@@ -36,8 +36,12 @@ def _transcript(turn_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def recent_sessions(store: Store, user_id: str, n: int = RECENT_SESSIONS) -> list[dict[str, Any]]:
-    """The last n sessions, newest first, in the same shape as the interview state."""
-    sessions = store.select("sessions", user_id, order="started_at.desc.nullslast", limit=n,
+    """The last n real sessions, newest first, in the same shape as the interview state.
+
+    Practice tests (is_test) are left out, so they never count in skill
+    levels, stories used, the last session or the questions not repeated.
+    """
+    sessions = store.select("sessions", user_id, eq={"is_test": False}, order="started_at.desc.nullslast", limit=n,
                             columns="session_id,company,round_type,started_at,status,plan,summary")
     sessions = sorted(sessions, key=lambda s: s.get("started_at") or "", reverse=True)
     out = []

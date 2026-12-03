@@ -55,6 +55,8 @@ def _print_setup(setup: SessionSetup) -> None:
         print("  Resume:     none")
     if setup.resume_warning:
         print(f"  Warning:    {setup.resume_warning}")
+    if setup.practice_test:
+        print("  Practice test: saved, but not counted in your skill levels or memory")
 
 
 def _setup_from(args: argparse.Namespace) -> SessionSetup | None:
@@ -67,6 +69,7 @@ def _setup_from(args: argparse.Namespace) -> SessionSetup | None:
             round_type=args.round,
             seniority=args.seniority,
             length_minutes=args.minutes,
+            practice_test=getattr(args, "practice_test", False),
         )
     except ValidationError as exc:
         print("Setup is not valid:")
@@ -189,24 +192,58 @@ def _lines_waiting() -> bool:
     return bool(select.select([sys.stdin], [], [], 0)[0])
 
 
-def read_answer(prompt: str, *, read_line=input, more_waiting=_lines_waiting, interactive=None) -> str:
+CUT_OFF_CHARS = 800  # a longer answer that stops mid-sentence may have been cut off on the way in
+CUT_OFF_WARNING = ("  (Your answer stops mid-sentence after {n} characters, so part of it may not have come through. "
+                   "Paste the rest and finish with an empty line, or press Enter to keep it as it is.)")
+ANSWER_HELP = "Finish each answer with an empty line (press Enter twice). /quit saves and stops."
+
+
+def looks_cut_off(text: str) -> bool:
+    """A long answer that ends without closing punctuation, like "... my team"."""
+    text = text.rstrip()
+    return len(text) >= CUT_OFF_CHARS and text[-1] not in ".!?)\"'’”"
+
+
+def _read_block(first: str, read_line, more_waiting) -> list[str]:
+    """Lines up to the empty line that ends the answer.
+
+    Lines already waiting (a paste) are always taken, so blank lines between
+    pasted paragraphs never end the answer early. Only an empty line typed
+    with nothing else waiting does.
+    """
+    lines = [first]
+    while True:
+        while more_waiting():
+            lines.append(read_line(""))
+        if not lines[-1].strip():
+            return lines
+        lines.append(read_line(""))
+
+
+def read_answer(prompt: str, *, read_line=input, more_waiting=_lines_waiting, interactive=None,
+                warn=print) -> str:
     """One answer from the terminal.
 
-    A pasted answer with several paragraphs arrives as several lines at
-    once. After the first line, any lines already waiting are joined into
-    the same answer, so a paste is never split into separate answers. A
-    typed answer still ends with one Enter. Piped input (scripts, tests)
-    stays one line per answer.
+    In a terminal an answer ends with an empty line, so it can have several
+    lines and paragraphs, typed or pasted. Commands like /quit end at once.
+    If a long answer stops mid-sentence, a note says it may have been cut
+    off and you can paste the rest. Piped input (scripts, tests) stays one
+    line per answer.
     """
     first = read_line(prompt)
     if interactive is None:
         interactive = sys.stdin.isatty()
     if not interactive:
         return first
-    lines = [first]
-    while more_waiting():
-        lines.append(read_line(""))
-    return "\n".join(lines).strip()
+    if first.strip().startswith("/"):
+        return first.strip()
+    answer = "\n".join(_read_block(first, read_line, more_waiting)).strip()
+    if looks_cut_off(answer):
+        warn(CUT_OFF_WARNING.format(n=len(answer)))
+        more = "\n".join(_read_block(read_line(""), read_line, more_waiting)).strip()
+        if more:
+            answer = f"{answer} {more}"
+    return answer
 
 
 def _make_saver():
@@ -244,7 +281,7 @@ class _Conversation:
         if values.get("plan") and not self.plan_printed:
             print()
             print(format_plan(RoundPlan.model_validate(values["plan"])))
-            print("\n" + "-" * 60 + "\nType your answers. /quit saves and stops; continue later with --continue.")
+            print("\n" + "-" * 60 + f"\n{ANSWER_HELP} Continue later with --continue.")
             self.plan_printed = True
         for turn in values.get("transcript", [])[self.printed:]:
             if turn["speaker"] == "interviewer":
@@ -293,8 +330,8 @@ class _Conversation:
             path, synced = self.saver.save(values, final=True)
         print()
         print(format_summary(values, path))
-        if why_not:
-            print(f"  Story suggestions: none ({why_not})")
+        if not suggestions:
+            print(f"  No story suggestions: {why_not or 'none found'}.")
         print("  Supabase: saved" if synced else "  Supabase: not saved yet. Run:  uv run python -m app.cli sync")
         if synced:
             _refresh_skills()
@@ -381,8 +418,8 @@ def cmd_sessions(args: argparse.Namespace) -> int:
         store, user_id = _store_and_user()
         rows = store.select("sessions", user_id, order="started_at.desc", limit=args.limit)
         print(f"Your sessions in Supabase ({len(rows)}):")
-        items = [(r["started_at"], r["session_id"], r["company"], r["round_type"], r["status"], r["summary"])
-                 for r in rows]
+        items = [(r["started_at"], r["session_id"], r["company"], r["round_type"],
+                  r["status"] + (", test" if r.get("is_test") else ""), r["summary"]) for r in rows]
     except StoreError as exc:
         print(f"Supabase is unreachable ({exc}). Showing the local copies instead.")
         docs = sorted(_local_docs(), key=lambda d: (d.get("transcript") or [{}])[0].get("timestamp", ""), reverse=True)
@@ -429,6 +466,51 @@ def cmd_show(args: argparse.Namespace) -> int:
             return 0
     print(f"No session with id {args.session_id}.")
     return 2
+
+
+def _print_levels(title: str, levels: dict) -> None:
+    from app.memory.skills import SKILLS
+
+    print(title)
+    for skill, label in SKILLS.items():
+        v = levels.get(skill)
+        print(f"  {label:32} " + (f"level {v['level']}  ({v['shown']} of {v['points']} points shown)" if v
+                                   else "no data"))
+
+
+def cmd_mark_test(args: argparse.Namespace) -> int:
+    """Flag a past session as a practice test, then rebuild skill levels without it."""
+    import json
+
+    from app.interview.transcript import TRANSCRIPT_DIR
+    from app.memory.memory import refresh_skills, stored_levels
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        found = store.select("sessions", user_id, eq={"session_id": args.session_id},
+                             columns="session_id,company,round_type,is_test")
+        if not found:
+            print(f"No session {args.session_id} in Supabase for you.")
+            return 2
+        before = stored_levels(store, user_id)
+        store.update("sessions", user_id, {"session_id": args.session_id}, {"is_test": True})
+        after = refresh_skills(store, user_id)
+    except StoreError as exc:
+        print(f"Cannot mark it: {exc}. Nothing was changed.")
+        return 1
+    local = TRANSCRIPT_DIR / f"{args.session_id}.json"
+    if local.exists():
+        doc = json.loads(local.read_text(encoding="utf-8"))
+        doc["setup"]["practice_test"] = True
+        local.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    s = found[0]
+    print(f"Marked {args.session_id} ({s['company']}, {s['round_type']}) as a practice test.")
+    print("It stays in your sessions but no longer counts in skill levels or memory.\n")
+    _print_levels("Skill levels before:", before)
+    print()
+    _print_levels("Skill levels after:", after)
+    return 0
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
@@ -539,7 +621,7 @@ def cmd_memory(args: argparse.Namespace) -> int:
 
 
 def _story_suggestions(values: dict) -> tuple[list[dict], list[dict], str | None]:
-    """After the interview only. Returns (suggestions, stories used, why there are none, if it failed)."""
+    """After the interview only. Returns (suggestions, stories used, why there are no suggestions)."""
     from app.stories.bank import StoryBank
     from app.stories.embed import EmbedError
     from app.storage.supabase_store import StoreError
@@ -548,10 +630,13 @@ def _story_suggestions(values: dict) -> tuple[list[dict], list[dict], str | None
         store, user_id = _store_and_user()
         bank = StoryBank(store, user_id)
         if not bank.stories("approved"):
-            return [], [], None
-        return bank.suggestions(values), bank.used_stories(values), None
-    except (StoreError, EmbedError) as exc:
-        return [], [], str(exc)
+            return [], [], "you have no approved stories yet (run: stories review)"
+        suggestions, reason = bank.suggestions_with_reason(values)
+        return suggestions, bank.used_stories(values), reason
+    except StoreError as exc:
+        return [], [], f"Supabase is unreachable ({exc})"
+    except EmbedError as exc:
+        return [], [], f"Ollama is unreachable, so stories could not be compared ({exc})"
 
 
 def _bank():
@@ -749,6 +834,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="Pick up a saved session where it stopped (no other arguments needed)")
     i.add_argument("--show-triage", action="store_true",
                    help="After each answer, show how triage labelled it and why")
+    i.add_argument("--practice-test", action="store_true",
+                   help="Save the session but leave it out of your skill levels and memory")
     i.set_defaults(func=cmd_interview)
 
     s = sub.add_parser("sessions", help="List your past sessions")
@@ -778,6 +865,10 @@ def main(argv: list[str] | None = None) -> int:
     se.add_argument("--drafts", action="store_true", help="Search unapproved drafts too (clearly labelled)")
     se.set_defaults(func=cmd_stories_search)
     st_sub.add_parser("embed", help="Embed stories saved while Ollama was down").set_defaults(func=cmd_stories_embed)
+
+    mt = sub.add_parser("mark-test", help="Mark a past session as a practice test (left out of skills and memory)")
+    mt.add_argument("session_id")
+    mt.set_defaults(func=cmd_mark_test)
 
     m = sub.add_parser("memory", help="Your skill levels, stories used and what the planner remembers")
     m.add_argument("--company", default=None, help="Show the planner summary for this company")

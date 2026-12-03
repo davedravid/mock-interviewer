@@ -57,6 +57,46 @@ _HINT = re.compile(r"\b(you (should|could|might want to) (mention|talk about|con
                    r"a good answer|what i'?m looking for|the answer is|hint)\b", re.IGNORECASE)
 
 FALLBACK_FOLLOW_UP = "Can you make that more concrete with a specific example?"
+
+# --- what a story follow-up goes after -----------------------------------------------------
+# In behavioural and experience questions the answer is a story, and the
+# gaps that matter most come in this order (your rule, 3 Dec):
+# 1. your own role and decision (an all-"we" answer hides it)
+# 2. the result, with evidence
+# 3. the trade-off
+# 4. anything else the rubric lists
+STORY_ROUNDS = ("behavioural", "experience")
+ROLE_FOCUS = ("their own part: what they personally did or decided, as opposed to the team. "
+              "Their answer talks about \"we\", not \"I\".")
+_ROLE_POINT = re.compile(r"\b(own (role|part)|their (role|part)|personally|decision|decided|actions? (they )?took|"
+                         r"what they did|did to)\b", re.IGNORECASE)
+_RESULT_POINT = re.compile(r"\b(results?|outcomes?|impact|numbers|turned out|what changed|got better|measured?)\b",
+                           re.IGNORECASE)
+_TRADE_OFF_POINT = re.compile(r"\b(trade.?offs?|weighs?|options|reasoning|why saying no|alternative)\b", re.IGNORECASE)
+_WE = re.compile(r"\b(we|our|us|the team)\b", re.IGNORECASE)
+_I = re.compile(r"\b(i|my|me|i'm|i've|i'd|myself)\b", re.IGNORECASE)
+
+
+def says_we_not_i(answers: str) -> bool:
+    """True when the answers talk about the team and hardly about the candidate."""
+    we, i = len(_WE.findall(answers)), len(_I.findall(answers))
+    return we >= 1 and we > 2 * i
+
+
+def story_focus(missing: list[str], answers: str) -> str | None:
+    """The one gap a story follow-up should go after, by priority. None when nothing stands out."""
+    role = next((m for m in missing if _ROLE_POINT.search(m)), None)
+    if says_we_not_i(answers):
+        return ROLE_FOCUS
+    if role:
+        return role
+    result = next((m for m in missing if _RESULT_POINT.search(m)), None)
+    if result:
+        return f"{result} Ask for the result with evidence, like a number or what changed."
+    trade_off = next((m for m in missing if _TRADE_OFF_POINT.search(m)), None)
+    if trade_off:
+        return trade_off
+    return missing[0] if missing else None
 FALLBACK_RESUME_FOLLOW_UP = "What was your own part in that?"
 FALLBACK_CLARIFY = "Make a reasonable assumption on that, say it out loud and go from there."
 TOO_LONG_PREFIX = "Let me stop you there for a moment."
@@ -69,6 +109,7 @@ END_EARLY_LINE = "Let's stop the session here. Thank you for your time."
 WRAP_UP_LINE = "Thank you, that is all the questions I have. Do you have any questions for me?"
 CLOSING_LINE = "Thank you, I have noted that. That is the end of the session."
 CLOSING_NONE_LINE = "Thank you for your time. That is the end of the session."
+SKIP_LINE = "Sure, let's move on."  # after a skip request: no "thank you" for not answering
 MOVE_ON_LINES = [
     "Thank you. Let's move on.",
     "Okay. Let's go to the next one.",
@@ -151,8 +192,15 @@ def follow_up_line(question: dict[str, Any], transcript: list[dict[str, Any]], a
     # Resume questions (and every experience round question) probe the
     # candidate's own part and the result. Screening openers do not.
     from_resume = question.get("kind") == "resume" or question.get("from_resume", False)
+    story = from_resume or question.get("round_type") in STORY_ROUNDS
+    if story and not too_long:
+        answers = " ".join([*(t["text"] for t in transcript if t["speaker"] == "candidate"
+                              and t.get("question_id") == question.get("bank_id")), answer])
+        story_gap = story_focus(missing, answers)
     if too_long:
         focus = TOO_LONG_FOCUS
+    elif story and story_gap:
+        focus = story_gap
     elif from_resume:
         focus = RESUME_FOCUS
     elif missing:

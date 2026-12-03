@@ -213,6 +213,8 @@ def test_skip_moves_on_and_marks_the_question_skipped():
     s = Session(["skip_request"])
     s.say("Can we skip this one?")
     assert s.record(0)["status"] == "skipped"
+    move_on = [t for t in s.values["transcript"] if t["kind"] == "move_on"]
+    assert move_on[-1]["text"] == say.SKIP_LINE == "Sure, let's move on."  # no "thank you" for a skip
     assert s.last()["question_id"] == "ps-02"
 
 
@@ -449,7 +451,9 @@ def test_follow_up_for_resume_questions_probes_own_role_and_result():
     chat = Chat(fn=lambda m: "What was your own part?")
     q = {**QUESTION, "kind": "resume"}
     say.follow_up_line(q, [], "We launched it.", [], lambda: chat)
-    assert say.RESUME_FOCUS in chat.calls[0][1].content
+    assert say.ROLE_FOCUS in chat.calls[0][1].content  # an all-"we" answer: own part first
+    say.follow_up_line(q, [], "I launched it.", [], lambda: chat)
+    assert say.RESUME_FOCUS in chat.calls[1][1].content  # nothing missing listed: the general resume probe
 
 
 def test_prompts_stay_under_1500_tokens_in_the_worst_case():
@@ -536,3 +540,50 @@ def test_the_follow_up_aims_at_one_missing_point_only():
 def test_clarify_lines_are_not_held_to_one_ask():
     # A clarification may settle two things ("India only, and assume smartphones").
     assert say.guard_problem("Assume India only, and assume most users are on smartphones.") is None
+
+
+# --- story follow-ups go after role, then result, then trade-off ------------------------------------------
+
+BH02 = {"bank_id": "bh-02", "text": PM.get("bh-02").text, "rubric": PM.get("bh-02").strong_answer,
+        "kind": "bank", "round_type": "behavioural"}
+# A sample answer to bh-02, like the one in session 5e55a0d1: all "we", no "I", no result.
+WE_ANSWER = ("We had a disagreement with the sales team about a reporting feature for one of our clients. Sales "
+             "wanted it in the next release, and we thought it needed more research first. We "
+             "set up a few calls and went through the options together. In the end we agreed on a lighter "
+             "version first and kept the rest for the quarter after, and both sides were fine with it.")
+BH02_MISSING = list(PM.get("bh-02").strong_answer)  # triage listed all four
+
+
+def focus_of(question, answer, missing, transcript=()):
+    chat = Chat(fn=lambda m: "What did you do yourself?")
+    say.follow_up_line(question, list(transcript), answer, missing, lambda: chat)
+    return chat.calls[0][1].content.split("Aim it at this one gap:")[1].split("\n")[0].strip()
+
+
+def test_an_all_we_story_is_asked_about_your_own_part_first():
+    assert focus_of(BH02, WE_ANSWER, BH02_MISSING) == say.ROLE_FOCUS
+
+
+def test_once_your_part_is_clear_the_result_comes_next():
+    mine = ("I set up a short call with the lead engineer and the designer, shared the client usage data, "
+            "and I proposed building the most used part first.")
+    earlier = [{"speaker": "candidate", "text": "I compared what clients used most.", "question_id": "bh-02"}]
+    focus = focus_of(BH02, mine, BH02_MISSING, earlier)
+    assert focus.startswith("Shares the outcome") and "evidence" in focus
+
+
+def test_the_trade_off_comes_after_role_and_result():
+    bh11 = {**BH02, "bank_id": "bh-11", "text": PM.get("bh-11").text, "rubric": PM.get("bh-11").strong_answer}
+    missing = ["Describes the competing priorities clearly", "Shows how they communicated the trade-off"]
+    assert focus_of(bh11, "I chose the escalation first.", missing) == "Shows how they communicated the trade-off"
+
+
+def test_a_missing_decision_point_counts_as_your_own_role():
+    rq = {**QUESTION, "kind": "resume", "rubric": PM.resume_question.strong_answer}
+    missing = ["Gives the result, with numbers where possible", "Explains the decision they made and the trade-offs"]
+    assert focus_of(rq, "I led it and I chose the vendor.", missing) == missing[1]
+
+
+def test_product_questions_keep_the_first_missing_point():
+    # Not a story round: an all-"we" product answer is fine, so the old rule stays.
+    assert focus_of(QUESTION, "We would build smarter search.", QUESTION["rubric"][:2]) == QUESTION["rubric"][0]

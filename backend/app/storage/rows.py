@@ -55,6 +55,7 @@ def session_row(user_id: str, values: dict[str, Any], resume_id: str | None) -> 
         "user_id": user_id,
         "resume_id": resume_id,
         "candidate_name": setup["candidate_name"],
+        "is_test": bool(setup.get("practice_test")),
         "company": setup["company"],
         "target_role": setup["target_role"],
         "role_id": setup.get("role_id") or "product_manager",

@@ -162,7 +162,8 @@ def stored(store, *sessions_):
     for s in sessions_:
         store.upsert("sessions", [{"session_id": s["session_id"], "user_id": ME, "company": s["company"],
                                    "round_type": s["round_type"], "started_at": s["started_at"],
-                                   "status": s["status"], "plan": s["plan"], "summary": s["summary"]}])
+                                   "status": s["status"], "plan": s["plan"], "summary": s["summary"],
+                                   "is_test": s.get("is_test", False)}])
         store.upsert("question_records", [{**r, "session_id": s["session_id"], "user_id": ME}
                                           for r in s["questions"]])
         store.upsert("turns", [{"session_id": s["session_id"], "turn_id": t["turn_id"], "user_id": ME,
@@ -364,3 +365,70 @@ def test_in_the_database_skills_and_stories_cascade_from_users():
 
 def test_tags_name_every_skill():
     assert set(TAGS) == set(SKILLS)
+
+
+# --- practice tests never count --------------------------------------------------------------------------------
+
+
+def test_a_practice_test_is_saved_but_left_out_of_skills_and_memory():
+    mq = metric_q()
+    real = session("real", [(mq.id, "answered", "complete", [])], day=2)
+    test = session("test", [(mq.id, "skipped", "skip_request", []), ("ma-02", "answered", "complete", [])], day=3)
+    test["is_test"] = True
+    test["summary"] = {"stories_used": [{"title": "Streamly Rooms launch"}]}
+    store = stored(Store(), real, test)
+    levels = refresh_skills(store, ME)
+    assert levels["metrics"]["level"] == 5  # only the real, complete answer counts
+    memory = load_memory(store, ME, "Acme")
+    assert memory["avoid_ids"] == [mq.id] and memory["stories_used"] == []
+    assert len(store.select("sessions", ME)) == 2  # still saved
+
+
+def test_the_practice_test_flag_reaches_the_session_row():
+    from app.storage.rows import session_row
+    from tests.test_storage import played
+
+    values = played()
+    assert session_row(ME, values, None)["is_test"] is False
+    values["setup"] = {**values["setup"], "practice_test": True}
+    assert session_row(ME, values, None)["is_test"] is True
+
+
+def test_interview_has_a_practice_test_flag():
+    import argparse
+
+    args = argparse.Namespace(name="Test", resume=None, role="Product Manager", company="Acme",
+                              round="metrics_analytics", seniority="PM", minutes=15, practice_test=True)
+    assert cli._setup_from(args).practice_test is True
+
+
+def test_mark_test_flags_the_session_and_shows_levels_before_and_after(monkeypatch, capsys, tmp_path):
+    mq = metric_q()
+    real = session("real", [(mq.id, "answered", "complete", [])], day=2)
+    oops = session("oops", [(mq.id, "skipped", "skip_request", [])], day=3)
+    store = stored(Store(), real, oops)
+    refresh_skills(store, ME)
+    local = tmp_path / "oops.json"
+    local.write_text(json.dumps({"session_id": "oops", "synced": True, "setup": {"company": "Acme"}}), encoding="utf-8")
+    monkeypatch.setattr("app.interview.transcript.TRANSCRIPT_DIR", tmp_path)
+    monkeypatch.setattr(cli, "_store_and_user", lambda: (store, ME))
+    assert cli.main(["mark-test", "oops"]) == 0
+    out = capsys.readouterr().out
+    before, after = out.split("Skill levels after:")
+    assert "metrics and measurement          level 3" in before
+    assert "metrics and measurement          level 5" in after
+    assert store.select("sessions", ME, eq={"session_id": "oops"})[0]["is_test"] is True
+    assert json.loads(local.read_text(encoding="utf-8"))["setup"]["practice_test"] is True
+    assert cli.main(["mark-test", "nope"]) == 2
+
+
+def test_sync_keeps_the_practice_test_flag_from_the_local_copy(tmp_path):
+    from app.storage.sessions import sync_unsynced
+    from tests.test_storage import played
+
+    values = played()
+    doc = {**values, "synced": False, "setup": {**values["setup"], "practice_test": True}}
+    (tmp_path / f"{values['session_id']}.json").write_text(json.dumps(doc), encoding="utf-8")
+    store = Store()
+    sync_unsynced(store, ME, tmp_path, load_values=lambda sid: values)  # the session database lacks the flag
+    assert store.select("sessions", ME)[0]["is_test"] is True

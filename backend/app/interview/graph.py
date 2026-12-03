@@ -88,6 +88,7 @@ def _turn(state: InterviewState, n: int, speaker: str, kind: str, text: str, now
 def _question(state: InterviewState) -> dict[str, Any]:
     q = dict(state["plan"]["questions"][state["q_index"]])
     q["from_resume"] = state["plan"]["round_type"] == "experience"
+    q["round_type"] = state["plan"]["round_type"]
     return q
 
 
@@ -262,7 +263,10 @@ def build_graph(deps: Deps | None = None, checkpointer=None):
         if nxt >= len(state["plan"]["questions"]):
             return {}
         now = deps.clock()
-        line = say.MOVE_ON_LINES[state["q_index"] % len(say.MOVE_ON_LINES)]
+        if (state.get("last_triage") or {}).get("label") == "skip_request":
+            line = say.SKIP_LINE
+        else:
+            line = say.MOVE_ON_LINES[state["q_index"] % len(say.MOVE_ON_LINES)]
         return {"transcript": [_turn(state, 0, "interviewer", "move_on", line, now, by="code")],
                 "q_index": nxt, "last_turn_at": now}
 

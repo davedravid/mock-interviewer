@@ -1,6 +1,13 @@
-import pytest
+import os
 
-from app import models
+# Tests use fake models; they must never send traces to LangSmith. This runs
+# before .env is read, and .env never overrides a variable already set.
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
+
+import pytest  # noqa: E402
+
+from app import models  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

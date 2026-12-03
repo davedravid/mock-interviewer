@@ -89,6 +89,9 @@ def sync_unsynced(store: Store, user_id: str, folder: Path = TRANSCRIPT_DIR,
     for path in unsynced(folder):
         doc = json.loads(path.read_text(encoding="utf-8"))
         values = (load_values(doc["session_id"]) if load_values else None) or doc
+        if (doc.get("setup") or {}).get("practice_test"):
+            # mark-test sets the flag on the JSON copy; the session database may not have it.
+            values = {**values, "setup": {**values["setup"], "practice_test": True}}
         try:
             upload(store, user_id, values)
         except StoreError as exc:
