@@ -41,7 +41,7 @@ BRIEF = CompanyBrief(
     company_part=BriefPart(status="ok", facts=[
         fact("Acme launched Acme Payouts in 2026.", "official"),                    # F1
         fact("Acme processes 200 million payments a year.", "reputable"),          # F2
-        fact("Acme is an Indian fintech company for small merchants.", "corroborated"),  # F3
+        fact("Acme is an Indian fintech company for small merchants taking digital payments.", "corroborated"),  # F3
         fact("Acme is rumoured to be building a credit card.", "unverified"),       # B1
     ]),
     role_part=BriefPart(status="ok"),
@@ -62,8 +62,11 @@ class FakeChat:
         return AIMessage(reply if isinstance(reply, str) else json.dumps(reply))
 
 
-def q(bank_id, lead_in="", fact_used="", minutes=5):
-    return {"bank_id": bank_id, "lead_in": lead_in, "fact_used": fact_used, "minutes": minutes}
+def q(bank_id, lead_in="", fact_used="", minutes=5, relevance=None):
+    if relevance is None:
+        relevance = "both are about payments" if lead_in else ""
+    return {"bank_id": bank_id, "lead_in": lead_in, "fact_used": fact_used, "relevance": relevance,
+            "minutes": minutes}
 
 
 GOOD = {"questions": [q("ps-01"), q("ps-03"), q("ps-06"), q("ps-08"), q("ps-04"), q("ps-02")]}
@@ -75,8 +78,8 @@ def run(reply_or_chat, s=None, brief=BRIEF):
     return plan_round(s or setup(), brief, chat_factory=lambda: chat, bank=BANK), chat
 
 
-def with_lead(lead_in, fact_used="F2", bank_id="ps-08"):
-    plan, chat = run({"questions": [q(bank_id, lead_in, fact_used), *REST]})
+def with_lead(lead_in, fact_used="F2", bank_id="ps-25", relevance=None, s=None, brief=BRIEF):
+    plan, chat = run({"questions": [q(bank_id, lead_in, fact_used, relevance=relevance), *REST]}, s, brief)
     return plan.questions[0], plan
 
 
@@ -205,17 +208,17 @@ def test_fallback_is_the_same_for_the_same_session():
 
 def test_lead_in_goes_before_the_unchanged_bank_question():
     question, _ = with_lead("Acme processes 200 million payments a year.")
-    bank_text = PM.get("ps-08").text
+    bank_text = PM.get("ps-25").text
     assert question.bank_text == bank_text
     assert question.lead_in == "Acme processes 200 million payments a year."
     assert question.text == f"Acme processes 200 million payments a year. {bank_text}"
     assert question.fact_used == "Acme processes 200 million payments a year. [reputable]"
-    assert question.rubric == PM.get("ps-08").strong_answer
+    assert question.rubric == PM.get("ps-25").strong_answer
 
 
 def test_lead_in_without_a_full_stop_gets_one():
     question, _ = with_lead("Acme processes 200 million payments a year")
-    assert question.text.startswith("Acme processes 200 million payments a year. Your company")
+    assert question.text.startswith("Acme processes 200 million payments a year. You are building")
 
 
 @pytest.mark.parametrize("lead_in,fact_used,reason", [
@@ -233,8 +236,63 @@ def test_lead_in_without_a_full_stop_gets_one():
 def test_bad_lead_in_is_dropped_and_the_bank_question_stays(lead_in, fact_used, reason):
     question, plan = with_lead(lead_in, fact_used)
     assert question.lead_in is None
-    assert question.text == PM.get("ps-08").text
+    assert question.text == PM.get("ps-25").text
     assert reason in plan.notes[0]
+
+
+# The real facts and lead-ins from the 3 Dec Razorpay run.
+RAZORPAY = CompanyBrief(
+    company="Razorpay", role="Product Manager",
+    company_part=BriefPart(status="ok", facts=[
+        fact("Razorpay is an Indian fintech company providing payment gateway and business banking services.",
+             "corroborated"),                                                                          # F1
+        fact("The company provides payroll automation, tax payment solutions, and payment acceptance tools "
+             "for businesses.", "reputable"),                                                          # F2
+        fact("Razorpay's Product Managers are expected to understand technology to collaborate effectively "
+             "with Engineering teams.", "official", "role_relevant"),                                 # F3
+    ]),
+    role_part=BriefPart(status="ok"),
+)
+
+
+def razorpay():
+    return SessionSetup(candidate_name="Test", target_role="Product Manager", company="Razorpay",
+                        round_type="product_sense", seniority="PM", length_minutes=30, session_id="s-rzp")
+
+
+def test_unrelated_lead_in_before_the_marketplace_search_question_is_dropped():
+    # The model called it relevant, but a fintech fact has nothing to do with search.
+    question, plan = with_lead("Razorpay is an Indian fintech company providing payment services.", "F1",
+                               bank_id="ps-21", relevance="company context", s=razorpay(), brief=RAZORPAY)
+    assert question.lead_in is None
+    assert question.text == PM.get("ps-21").text
+    assert "unrelated to the question's topic" in plan.notes[0]
+
+
+def test_unrelated_role_fact_before_the_voice_assistant_question_is_dropped():
+    question, plan = with_lead("Razorpay's Product Managers collaborate effectively with Engineering teams.", "F3",
+                               bank_id="ps-08", relevance="product work", s=razorpay(), brief=RAZORPAY)
+    assert question.lead_in is None
+    assert "unrelated to the question's topic" in plan.notes[0]
+
+
+def test_related_payments_lead_in_before_the_shop_payments_question_stays():
+    question, plan = with_lead("Razorpay provides payment acceptance tools for businesses.", "F2",
+                               bank_id="ps-25", relevance="both are about accepting payments",
+                               s=razorpay(), brief=RAZORPAY)
+    assert question.lead_in == "Razorpay provides payment acceptance tools for businesses.", plan.notes
+
+
+def test_lead_in_without_a_relevance_note_is_dropped():
+    question, plan = with_lead("Acme processes 200 million payments a year.", "F2", relevance="")
+    assert question.lead_in is None
+    assert "did not say how its fact relates" in plan.notes[0]
+
+
+def test_prompt_tells_the_planner_to_skip_unrelated_lead_ins():
+    _, chat = run(GOOD)
+    system = chat.calls[0][0].content
+    assert "same topic as the question" in system and '"relevance"' in system
 
 
 def test_name_from_a_word_form_of_the_cited_fact_is_fine():
@@ -335,9 +393,9 @@ def test_planner_node_adds_the_plan_to_the_state(monkeypatch):
 
 
 def test_format_plan_shows_minutes_and_the_lead_in_fact():
-    _, plan = with_lead("Acme launched Acme Payouts in 2026.", "F1")
+    _, plan = with_lead("Acme processes 200 million payments a year.", "F2")
     out = format_plan(plan)
     assert "1 with a company lead-in" in out
-    assert "(ps-08) Acme launched Acme Payouts in 2026. Your company" in out
-    assert "Lead-in fact: Acme launched Acme Payouts in 2026. [official]" in out
+    assert "(ps-25) Acme processes 200 million payments a year. You are building" in out
+    assert "Lead-in fact: Acme processes 200 million payments a year. [reputable]" in out
     assert "plus 5 for the intro and wrap-up" in out

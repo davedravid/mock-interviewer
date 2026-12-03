@@ -454,3 +454,60 @@ def test_prompts_stay_under_1500_tokens_in_the_worst_case():
     say.follow_up_line(QUESTION, transcript, long, QUESTION["rubric"], lambda: chat)
     sent = chat.calls[0]
     assert _estimate(sent[0].content + sent[1].content) < 1500
+
+
+# --- one ask per follow-up ----------------------------------------------------------------------
+
+# Real two-ask follow-ups from the 3 Dec Razorpay runs.
+TWO_ASK_LINES = [
+    "Can you describe a concrete first improvement you would make to handle multilingual spelling variations, "
+    "and how you would evaluate its impact on search relevance?",
+    "Can you give an example of a typical buyer query in this marketplace, including any mixed-language or local "
+    "spelling variations, and explain how your proposed spell-correction improvement would handle it?",
+    "Can you describe which particular user group benefits most from this feature and explain a design "
+    "trade-off the product had to make?",
+    "Which user would you start with? What would you build for them first?",
+]
+
+
+@pytest.mark.parametrize("line", TWO_ASK_LINES)
+def test_a_follow_up_with_two_asks_is_caught(line):
+    assert say.two_asks(line)
+    assert say.guard_problem(line, single_ask=True) == say.TWO_ASKS
+
+
+@pytest.mark.parametrize("line", [
+    "What would you change first for buyers who mix Hindi and English?",
+    "How would you know the new spell correction made results better?",
+    "How would you balance speed and quality for the agents?",
+    say.FALLBACK_FOLLOW_UP,
+    say.FALLBACK_RESUME_FOLLOW_UP,
+])
+def test_a_single_ask_follow_up_passes(line):
+    assert not say.two_asks(line)
+    assert say.guard_problem(line, single_ask=True) is None
+
+
+def test_a_two_ask_follow_up_is_retried_once_then_the_single_ask_is_used():
+    chat = Chat([TWO_ASK_LINES[0], "What first improvement would you make for multilingual spellings?"])
+    text, _ = say.follow_up_line(QUESTION, [], "I would make search smarter.", [QUESTION["rubric"][3]], lambda: chat)
+    assert text == "What first improvement would you make for multilingual spellings?"
+    assert len(chat.calls) == 2 and "asked two things at once" in chat.calls[1][-1].content
+
+
+def test_two_asks_twice_falls_back_to_the_single_ask_line():
+    chat = Chat([TWO_ASK_LINES[0], TWO_ASK_LINES[1]])
+    text, who = say.follow_up_line(QUESTION, [], "I would make search smarter.", [], lambda: chat)
+    assert text == say.FALLBACK_FOLLOW_UP and who == "fallback"
+
+
+def test_the_follow_up_aims_at_one_missing_point_only():
+    chat = Chat(fn=lambda m: "Who is the user you would design for?")
+    say.follow_up_line(QUESTION, [], "Something thin.", QUESTION["rubric"][:3], lambda: chat)
+    task = chat.calls[0][1].content.split("Latest answer:")[1]
+    assert QUESTION["rubric"][0] in task and QUESTION["rubric"][1] not in task
+
+
+def test_clarify_lines_are_not_held_to_one_ask():
+    # A clarification may settle two things ("India only, and assume smartphones").
+    assert say.guard_problem("Assume India only, and assume most users are on smartphones.") is None

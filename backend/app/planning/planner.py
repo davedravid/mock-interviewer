@@ -197,6 +197,7 @@ class _DraftQuestion(BaseModel):
     bank_id: str
     lead_in: str | None = None
     fact_used: list[str] = Field(default_factory=list)
+    relevance: str | None = None  # how the fact links to the question topic; empty means no lead-in
     minutes: float | None = None
 
     @field_validator("fact_used", mode="before")
@@ -234,13 +235,13 @@ SYSTEM_PROMPT = """You plan one mock interview round by picking questions from a
 Rules:
 1. Pick {low} to {high} questions from the bank list, each bank id at most once. Prefer questions that fit the company and role. Order them like a real interview: an easier opener first, the hardest in the middle.
 2. Never change a bank question. Its text is fixed.
-3. For a question where a company fact makes it more relevant, you may add a "lead_in": ONE short sentence (at most {max_words} words) that states ONE fact from "Facts you may use". Put that fact's id in "fact_used". Otherwise leave "lead_in" empty.
+3. Only add a "lead_in" when a company fact is about the same topic as the question (for example a payments fact before a payments question). A lead-in is ONE short sentence (at most {max_words} words) that states ONE fact from "Facts you may use". Put that fact's id in "fact_used" and say in "relevance" which topic the fact and the question share. If no fact is about the question's topic, leave "lead_in", "fact_used" and "relevance" empty and use the bank question alone. Most questions need no lead-in.
 4. The lead-in only states the fact. Never say the company wants, plans or will do anything. The bank question that follows talks about "your company".
 5. Facts under "Background only" help you choose questions and must never appear in a lead-in. Never add facts, numbers or names that are not in the cited fact.
 6. Suggest minutes for each question. All questions share {minutes} minutes.{round_rule}
 
 Reply with JSON only, in exactly this shape:
-{{"questions": [{{"bank_id": "ps-08", "lead_in": "One sentence stating fact F2.", "fact_used": "F2", "minutes": 5}}, {{"bank_id": "ps-01", "lead_in": "", "fact_used": "", "minutes": 4}}]}}"""
+{{"questions": [{{"bank_id": "ps-08", "lead_in": "One sentence stating fact F2.", "fact_used": "F2", "relevance": "both are about voice features", "minutes": 5}}, {{"bank_id": "ps-01", "lead_in": "", "fact_used": "", "relevance": "", "minutes": 4}}]}}"""
 
 BEHAVIOURAL_RULE = ("\n7. This is a behavioural round: questions are about the candidate's own past, so never add "
                     "a lead-in. Only pick and order the questions, using the facts to choose what fits the role.")
@@ -297,6 +298,15 @@ _PLAIN = {
     "more", "most", "only", "other", "over", "such", "than", "that", "their", "them", "then", "there", "these",
     "they", "this", "through", "under", "using", "very", "were", "what", "when", "where", "which", "while",
     "with", "would", "your", "walk", "tell", "team", "work", "worked", "role",
+}
+
+# Words too general to show that a fact and a question share a topic.
+_GENERIC = _PLAIN | {
+    "company", "companies", "business", "businesses", "product", "products", "user", "users", "customer",
+    "customers", "manager", "managers", "people", "teams", "small", "large", "first", "time", "simple", "easy",
+    "good", "better", "many", "every", "each", "help", "helps", "provide", "provides", "providing", "offer",
+    "offers", "offering", "understand", "understands", "expected", "based", "leading", "make", "makes", "like",
+    "some", "both", "just", "them", "will", "want", "wants",
 }
 
 
@@ -481,7 +491,25 @@ def _problems(draft: _Draft, pool: dict[str, BankQuestion], length: int, round_t
     return problems
 
 
-def _lead_in_problem(q: _DraftQuestion, facts: _Facts, setup: SessionSetup) -> str | None:
+def _topic_words(text: str, skip: set[str]) -> set[str]:
+    return {w.lower() for w in _words(text) if len(w) >= 4 and w.lower() not in _GENERIC and w.lower() not in skip}
+
+
+def _shares_topic(lead: str, fact: str, question: BankQuestion, setup: SessionSetup) -> bool:
+    """True when the lead-in or its fact shares a real topic word with the question or its rubric.
+
+    A backstop for the model's own "relevance" note. The company name, the
+    role and very general words do not count, so "Razorpay is a fintech
+    company" before a marketplace search question shares nothing.
+    """
+    skip = {w.lower() for w in _words(" ".join([setup.company, setup.target_role, setup.seniority]))}
+    said = _topic_words(f"{lead} {fact}", skip)
+    asked = _topic_words(" ".join([question.text, *question.strong_answer]), skip)
+    return any(_same_word(a, b) for a in said for b in asked)
+
+
+def _lead_in_problem(q: _DraftQuestion, facts: _Facts, setup: SessionSetup,
+                     question: BankQuestion | None = None) -> str | None:
     """Why a lead-in breaks a rule, or None if it can stay."""
     lead = q.lead_in.strip()
     if len(q.fact_used) != 1:
@@ -503,6 +531,10 @@ def _lead_in_problem(q: _DraftQuestion, facts: _Facts, setup: SessionSetup) -> s
     unknown = sorted(n for n in _names(lead) if not _known_name(n, known))
     if unknown:
         return f"the lead-in for {q.bank_id} used a name not in the cited fact ({', '.join(unknown)})"
+    if not (q.relevance or "").strip():
+        return f"the lead-in for {q.bank_id} did not say how its fact relates to the question"
+    if question is not None and not _shares_topic(lead, fact, question, setup):
+        return f"the lead-in for {q.bank_id} states a fact unrelated to the question's topic"
     return None
 
 
@@ -552,7 +584,7 @@ def _build_plan(setup: SessionSetup, draft: _Draft, pool: dict[str, BankQuestion
             # context would make them about a job the candidate never had.
             lead = None
         if lead:
-            problem = _lead_in_problem(q, facts, setup)
+            problem = _lead_in_problem(q, facts, setup, original)
             if problem:
                 notes.append(f"Question {i}: {problem}, so it has no lead-in.")
                 lead = None

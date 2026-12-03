@@ -4,7 +4,7 @@
 
 A mock interviewer agent. It interviews a candidate (text first, voice later), asks follow-ups, grades answers with a separate grader and remembers the candidate across sessions. The owner is a PM learning how agents work, so every change gets explained in plain language.
 
-## Current phase: 1
+## Current phase: 2
 
 The full plan is in docs/PLAN.md, the single source of truth. Read it for context; build only the current step.
 
