@@ -42,6 +42,7 @@ The full plan is in docs/PLAN.md, the single source of truth. Read it for contex
 
 - Supabase CLI is a project dev dependency (`supabase` in package.json), not a global install. Run every Supabase command as `npx supabase ...` from the repo root. Never install it globally or through Scoop.
 - `.env` and every `.env.*` file except `.env.example` are secret and must never be committed or printed.
+- Changes to the hosted Supabase database (migrations, deletes, anything that alters schema or data) need the owner's explicit approval in chat for that specific change. Never skip the Supabase CLI confirmation (`--yes`) without that approval; a general "go" on a plan does not count.
 - Supabase project: ref `your-project-ref`, region ap-south-1. `.env` uses the new key types: `SUPABASE_PUBLISHABLE_KEY` (safe for the browser) and `SUPABASE_SECRET_KEY` (server only).
 - LangSmith account is in the APAC region. `LANGSMITH_ENDPOINT=https://apac.api.smith.langchain.com` must be set, or every LangSmith call gets 403 Forbidden, the same answer as an invalid key.
 - Groq free tier limits are per model: `openai/gpt-oss-120b` (interviewer) and `qwen/qwen3.8-27b` (planner) each get 8,000 tokens per minute (input plus output). Keep prompts small, and do not put the interviewer's Groq model in other roles' fallback lists. The token pacer in `models.py` enforces these limits; keep `MODEL_SETTINGS` in step with the real limits (Groq sends them in its `x-ratelimit-limit-tokens` header).

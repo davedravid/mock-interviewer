@@ -233,7 +233,8 @@ def build_graph(deps: Deps | None = None, checkpointer=None):
     def follow_up(state: InterviewState) -> dict[str, Any]:
         t = state["last_triage"]
         text, who = say.follow_up_line(_question(state), state["transcript"], state.get("answer") or "",
-                                       t.get("missing", []), deps.interviewer_chat, too_long=t["label"] == "too_long")
+                                       t.get("missing", []), deps.interviewer_chat, too_long=t["label"] == "too_long",
+                                       off_topic=t["label"] == "off_topic")
         return _interviewer_turn(state, "follow_up", text, who, "follow_ups", record_follow_up=True)
 
     def clarify(state: InterviewState) -> dict[str, Any]:

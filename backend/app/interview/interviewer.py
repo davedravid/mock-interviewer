@@ -60,6 +60,7 @@ FALLBACK_FOLLOW_UP = "Can you make that more concrete with a specific example?"
 FALLBACK_RESUME_FOLLOW_UP = "What was your own part in that?"
 FALLBACK_CLARIFY = "Make a reasonable assumption on that, say it out loud and go from there."
 TOO_LONG_PREFIX = "Let me stop you there for a moment."
+OFF_TOPIC_PREFIX = "Let's come back to the question."
 CLARIFY_LIMIT_LINE = "I will leave the rest of that to your judgement. Go with your best assumption."
 
 NUDGE_LINE = "Take a moment. Even a first rough thought is fine, so walk me through how you would start."
@@ -142,7 +143,11 @@ def _speak(task: str, question: dict[str, Any], transcript: list[dict[str, Any]]
 
 
 def follow_up_line(question: dict[str, Any], transcript: list[dict[str, Any]], answer: str, missing: list[str],
-                   chat_factory, *, too_long: bool = False) -> tuple[str, str]:
+                   chat_factory, *, too_long: bool = False, off_topic: bool = False) -> tuple[str, str]:
+    if off_topic:
+        # Fixed text, no model: a model follow-up once asked about the
+        # off-topic content itself. Steering back means the question again.
+        return f"{OFF_TOPIC_PREFIX} {question['text']}", "code"
     # Resume questions (and every experience round question) probe the
     # candidate's own part and the result. Screening openers do not.
     from_resume = question.get("kind") == "resume" or question.get("from_resume", False)

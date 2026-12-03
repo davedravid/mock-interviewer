@@ -75,7 +75,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 | Close Phase 1, move to Phase 2 | Done; 3 of 5 "Done when" items met, 1 partly, 1 open (see step 1.3) | 4ca90fd |
 | 1.3c The planner picks an exact number of questions (6 in 30 minutes), not a range | Done; 965 tests pass; live 30-minute plan had 6 questions on the first try | 195015f |
 | 1.4 Your own full 6-question round in the terminal, then fixes from it | Skipped (your call, 3 Dec) | 96ecb61 |
-| 2.1 Sessions in Supabase: 6 tables with RLS, saved after every answer, offline copy plus `sync`, `sessions`, `show`, `delete-my-data` | Done; 983 tests pass plus 1 live test (passed); real 10-minute round saved: 22 turns, 3 question records | this commit (fill in at the next step) |
+| 2.1 Sessions in Supabase: 6 tables with RLS, saved after every answer, offline copy plus `sync`, `sessions`, `show`, `delete-my-data` | Done; 983 tests pass plus 1 live test (passed); real 10-minute round saved: 22 turns, 3 question records | 4819777 |
+| 2.1a Off-topic follow-ups steer back to the question; missed two-asks line kept as a known gap for Phase 3; CLAUDE.md rule on hosted database changes | Done; 983 tests pass, 1 known gap marked | this commit (fill in at the next step) |
 
 **Current setup**
 
@@ -90,8 +91,7 @@ This file is the single source of truth for the plan. At the end of every step, 
 
 - Lead-ins can restate the bank question instead of the cited fact. Seen on 3 Dec: "Razorpay lets small shop owners accept digital payments." before a question saying the same thing, while the cited fact was about a payment gateway. The lead-in check should also require the lead-in's main words to come from the fact and not repeat the question.
 - The two-asks check is a word pattern. It can miss a two-part question that does not use "and" plus a question word, and it can reject a fair line like "what would you cut and why". A rejected line only costs one retry.
-- The two-asks check missed "a concrete example of how you would handle X and the trade-offs you would consider" (3 Dec live run): a second ask joined by "and the" plus a noun.
-- After an off_topic answer, a follow-up once chased the off-topic content ("metrics for reducing the form fields") instead of steering back to the question.
+- The two-asks check missed "a concrete example of how you would handle X and the trade-offs you would consider" (3 Dec live run). Kept as a known gap (`KNOWN_GAP_TWO_ASKS`, an expected-failure test) for the Phase 3 follow-up eval.
 - Triage often leaves "missing" empty for off_topic answers. Follow-ups were still on point, but Phase 3 eval data is thinner without it.
 
 **Decisions so far**
@@ -145,6 +145,9 @@ This file is the single source of truth for the plan. At the end of every step, 
 | `delete-my-data` deletes in Supabase first (one delete, the rest cascades), then the local files, after you type "delete" | If Supabase fails nothing local is touched, so running it again later still removes everything |
 | Plain HTTP calls to Supabase's REST API with httpx, not the supabase-py package | One less dependency, easy to fake in tests and every call is visible |
 | pgvector and the stories table move to step 2.2 | Nothing needs them before the story bank |
+| After an off_topic answer, the follow-up is fixed text from code: "Let's come back to the question." plus the question word for word | A model follow-up once asked about the off-topic content itself (form-field metrics after an onboarding answer). No model means it cannot chase it |
+| Two-ask follow-ups the word check misses are saved as known-gap cases for the Phase 3 follow-up eval, not patched with more word rules | Each new pattern adds false alarms on fair lines; a judge in the eval can tell one ask from two by meaning |
+| Changes to the hosted Supabase database need your explicit approval for that specific change | On 3 Dec the CLI asked to confirm a migration and I passed `--yes` on the strength of the plan's go; that call is yours |
 | The follow-up aims at the first missing rubric point only | Sending every missing point invited the model to ask about several at once |
 
 ## Tech stack
@@ -454,7 +457,7 @@ Read CLAUDE.md first. Plan before building.
 
 Phase 3, step 3: evals for the parts that are easy to break.
 1. Triage eval: about 40 labelled answers (including tricky ones: an answer that sounds good but has no numbers, a long answer that never answers the question, a joke) -> accuracy per category.
-2. Follow-up eval: for 20 vague answers, does the follow-up target the actual gap? Use an LLM judge, and spot-check 5 by hand.
+2. Follow-up eval: for 20 vague answers, does the follow-up target the actual gap and ask exactly one thing? Use an LLM judge, and spot-check 5 by hand. Include the known gaps in `KNOWN_GAP_TWO_ASKS` (backend/tests/test_interview_graph.py), like "a concrete example of how you would handle X and the trade-offs you would consider". When the eval covers them, the expected-failure test can go.
 3. Contested scores from step 3.1 are added to the grader dataset automatically.
 4. One command runs all evals and prints a summary; save each run as a LangSmith experiment so I can compare prompt versions.
 5. A rule in CLAUDE.md: any prompt change must be followed by running the evals, and a drop of more than 5 points blocks the change.
