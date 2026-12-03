@@ -81,7 +81,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 | 2.2a You approved 14 stories; the 4 flagged copies (similarity 0.92 to 0.98, no extra bullets) were deleted with your approval, leaving 10. Review now asks before approving a flagged copy | Done; 1008 tests pass | 8a3284b |
 | 2.3 Memory feeds planning: rule-based skill levels from triage, `stories_used` in the session summary, a code-built memory summary (300 words max), no bank repeats from the last 3 sessions, at least 2 picks on weak skills, `memory` command | Done; 1039 tests pass; demo under a throwaway user (deleted after, your rows untouched) | 7201320 |
 | 2.3a Fixes from your behavioural test (5e55a0d1): story follow-ups go after your own role, then result, then trade-off; answers end with an empty line and a long answer that stops mid-sentence gets a warning; a story suggestions line always shows, with the reason when there are none; `--practice-test` and `mark-test` (new `sessions.is_test` column, approved); a skip gets "Sure, let's move on."; tests never trace to LangSmith | Done; 1059 tests pass; 5e55a0d1 marked as a test with your approval and your skills rebuilt without it | 62cc742 |
-| 2.3b `mark-test --undo` counts a session as real again. The 2 product sense sessions from 3 Dec were marked as tests, then back to real at your request; 5e55a0d1 stays a test | Done; 1060 tests pass | this commit (fill in at the next step) |
+| 2.3b `mark-test --undo` counts a session as real again. The 2 product sense sessions from 3 Dec were marked as tests, then back to real at your request; 5e55a0d1 stays a test | Done; 1060 tests pass | a0b0a93 |
+| Move to Phase 3; Known issues list | Done | this commit (fill in at the next step) |
 
 **Current setup**
 
@@ -92,6 +93,18 @@ This file is the single source of truth for the plan. At the end of every step, 
 - Database: Supabase project `mock-interviewer`. Schema in `supabase/migrations/`, applied with `npx supabase db push --remote` (the CLI reads the password from the `SUPABASE_DB_PASSWORD` environment variable). Saving code in `backend/app/storage/`. Your rows use `LOCAL_USER_ID` from .env until Phase 6.
 - Interview: `backend/app/interview/`. Sessions are checkpointed in `backend/.cache/sessions.sqlite` and transcripts saved to `backend/.cache/transcripts/` (both gitignored, they hold your answers).
 
+**Known issues**
+
+From your test sessions. Items marked **3.3 follow-up eval** become cases in step 3.3's follow-up eval, so a prompt change that brings them back shows up as a failing case.
+
+| Issue | Seen | Status | Eval case |
+| --- | --- | --- | --- |
+| Follow-ups on behavioural answers must go after your own role first, then the result, then the trade-off. An all-"we" answer got follow-ups about each side's concerns and keeping things positive, never what you did or how it ended | 5e55a0d1, question bh-02 | Fixed in code in 2.3a (`story_focus`); the model still writes the line | 3.3 follow-up eval |
+| Two-asks follow-up gap: the word check missed "a concrete example of how you would handle X and the trade-offs you would consider" | 3 Dec live run | Known gap, `KNOWN_GAP_TWO_ASKS` (expected-failure test) | 3.3 follow-up eval |
+| Long answers cut off in the Windows terminal: a pasted answer stopped at "my team" after 1,037 characters | 5e55a0d1, question bh-04 | Cause not found (two answers of about 1,000 characters came through whole). Since 2.3a the CLI warns when a long answer stops mid-sentence and answers end with an empty line | — |
+| No "no story suggestions" line: the summary said nothing when there were no suggestions | 5e55a0d1 | Fixed in 2.3a: the line is always there, with the reason | — |
+| A skip was answered with "Thank you. Let's move on." | 5e55a0d1, question bh-03 | Fixed in 2.3a: "Sure, let's move on." | — |
+
 **Open issues**
 
 - Lead-ins can restate the bank question instead of the cited fact. Seen on 3 Dec: "Razorpay lets small shop owners accept digital payments." before a question saying the same thing, while the cited fact was about a payment gateway. The lead-in check should also require the lead-in's main words to come from the fact and not repeat the question.
@@ -101,7 +114,6 @@ This file is the single source of truth for the plan. At the end of every step, 
 - The two-asks check missed "a concrete example of how you would handle X and the trade-offs you would consider" (3 Dec live run). Kept as a known gap (`KNOWN_GAP_TWO_ASKS`, an expected-failure test) for the Phase 3 follow-up eval.
 - Skill levels come from keyword rules on rubric points (98% of 616 points map to a skill). They are rough: a point like "Involves legal, engineering and customer-facing teams early" counts for stakeholders and user understanding. The Phase 3 grader replaces them.
 - In a metrics round nearly every question tests metrics, so "2 picks on a weak skill" is easy to meet when metrics is the weak skill. The rule matters more across round types.
-- Your own skills table is still empty: it fills at your next finished session or sync. It was not written during step 2.3 because that changes hosted data.
 - Story suggestions almost never fire in a behavioural round. In 5e55a0d1 no story scored above 0.56 against any question, under the 0.62 a suggestion needs: a generic question like "Tell me about a time you failed" names no topic, so no story looks close to it. Needs a different signal, like comparing stories against what the answer was weak on; the Phase 3 grader is the natural place.
 - At wrap-up the interviewer only records your questions ("Thank you, I have noted that"). Answering them briefly from the company brief is a future improvement (your note, 3 Dec).
 - In 5e55a0d1 one pasted answer stopped at "my team" after 1,037 characters while two answers of about 1,000 characters came through whole, so the cause is not a fixed limit. Not found; the CLI now warns when a long answer stops mid-sentence.
@@ -504,7 +516,7 @@ Read CLAUDE.md first. Plan before building.
 
 Phase 3, step 3: evals for the parts that are easy to break.
 1. Triage eval: about 40 labelled answers (including tricky ones: an answer that sounds good but has no numbers, a long answer that never answers the question, a joke) -> accuracy per category.
-2. Follow-up eval: for 20 vague answers, does the follow-up target the actual gap and ask exactly one thing? Use an LLM judge, and spot-check 5 by hand. Include the known gaps in `KNOWN_GAP_TWO_ASKS` (backend/tests/test_interview_graph.py), like "a concrete example of how you would handle X and the trade-offs you would consider". When the eval covers them, the expected-failure test can go.
+2. Follow-up eval: for 20 vague answers, does the follow-up target the actual gap and ask exactly one thing? Use an LLM judge, and spot-check 5 by hand. Include the known gaps in `KNOWN_GAP_TWO_ASKS` (backend/tests/test_interview_graph.py), like "a concrete example of how you would handle X and the trade-offs you would consider", and every Known issues row marked "3.3 follow-up eval" (like the all-"we" behavioural answer that must be asked about your own role first). When the eval covers them, the expected-failure test can go.
 3. Contested scores from step 3.1 are added to the grader dataset automatically.
 4. One command runs all evals and prints a summary; save each run as a LangSmith experiment so I can compare prompt versions.
 5. A rule in CLAUDE.md: any prompt change must be followed by running the evals, and a drop of more than 5 points blocks the change.
