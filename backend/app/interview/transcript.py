@@ -20,26 +20,32 @@ def counts(values: dict[str, Any]) -> dict[str, Any]:
     return by
 
 
-def transcript_document(values: dict[str, Any]) -> dict[str, Any]:
-    """Everything Phase 2 and 3 need, minus the resume text (kept out of saved files)."""
+def transcript_document(values: dict[str, Any], synced: bool = False) -> dict[str, Any]:
+    """Everything Phase 2 and 3 need, minus the resume text (kept out of saved files).
+
+    "synced" says whether this session is already in Supabase; the sync
+    command uploads every copy where it is false.
+    """
     setup = {k: v for k, v in (values.get("setup") or {}).items() if k != "resume_text"}
     return {
         "session_id": values.get("session_id"),
+        "synced": synced,
         "status": values.get("status"),
         "setup": setup,
         "plan": values.get("plan"),
         "questions": values.get("questions", []),
-        "summary": counts(values),
+        "summary": values.get("summary") or counts(values),
         "notes": values.get("notes", []),
         "transcript": values.get("transcript", []),
     }
 
 
-def save_transcript(values: dict[str, Any], folder: Path = TRANSCRIPT_DIR) -> Path:
+def save_transcript(values: dict[str, Any], folder: Path = TRANSCRIPT_DIR, synced: bool = False) -> Path:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{values['session_id']}.json"
-    path.write_text(json.dumps(transcript_document(values), indent=2, ensure_ascii=False), encoding="utf-8")
+    path.write_text(json.dumps(transcript_document(values, synced), indent=2, ensure_ascii=False),
+                    encoding="utf-8")
     return path
 
 

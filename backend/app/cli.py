@@ -10,10 +10,16 @@
         --role "Product Manager" --round product_sense --seniority PM --minutes 30
 
     uv run python -m app.cli interview --continue <session id>
+    uv run python -m app.cli sessions
+    uv run python -m app.cli show <session id>
+    uv run python -m app.cli sync
+    uv run python -m app.cli delete-my-data
 
 research prints the company brief. plan prints the brief status and the
 round plan. interview prints the plan, runs the whole round in the
-terminal and saves the transcript as JSON at the end.
+terminal and saves it after every answer: to Supabase, plus a local JSON
+copy. If Supabase is down the copy waits for sync. sessions, show and
+delete-my-data only ever touch your own user id (LOCAL_USER_ID).
 """
 
 from __future__ import annotations
@@ -164,11 +170,30 @@ def read_answer(prompt: str, *, read_line=input, more_waiting=_lines_waiting, in
     return "\n".join(lines).strip()
 
 
-class _Conversation:
-    """Prints the session as it happens and feeds answers back into the graph."""
+def _make_saver():
+    from app.storage.sessions import SessionSaver
+    from app.storage.supabase_store import SupabaseStore, StoreError, local_user_id
 
-    def __init__(self, graph, config: dict, show_triage: bool):
+    try:
+        user_id = local_user_id()
+    except StoreError as exc:
+        print(f"WARNING: {exc}. Sessions are saved locally only.")
+        user_id = ""
+
+    def factory():
+        if not user_id:
+            raise StoreError("LOCAL_USER_ID is empty in .env")
+        return SupabaseStore()
+
+    return SessionSaver(factory, user_id)
+
+
+class _Conversation:
+    """Prints the session as it happens, feeds answers back into the graph and saves after each one."""
+
+    def __init__(self, graph, config: dict, show_triage: bool, saver=None):
         self.graph, self.config, self.show_triage = graph, config, show_triage
+        self.saver = saver or _make_saver()
         self.printed = 0
         self.notes_printed = 0
         self.plan_printed = False
@@ -195,13 +220,16 @@ class _Conversation:
         from langgraph.types import Command
 
         from app.interview.graph import pending_interrupt
-        from app.interview.transcript import format_summary, save_transcript
+        from app.interview.transcript import format_summary
 
         session_id = self.config["configurable"]["thread_id"]
         while True:
-            self.show(self.graph.get_state(self.config).values)
+            values = self.graph.get_state(self.config).values
+            self.show(values)
             if payload is None:
                 break
+            if values.get("transcript"):
+                self.saver.save(values)
             if payload.get("type") == "confirm_company":
                 print(f"\n{payload['prompt']}")
             try:
@@ -209,13 +237,16 @@ class _Conversation:
             except (EOFError, KeyboardInterrupt):
                 answer = "/quit"
             if answer.strip().lower() in ("/quit", "/exit"):
-                print(f"\nSaved. Continue later with:  uv run python -m app.cli interview --continue {session_id}")
+                _, synced = self.saver.save(self.graph.get_state(self.config).values, final=True)
+                where = "Saved to Supabase and locally" if synced else "Saved locally only (run sync later)"
+                print(f"\n{where}. Continue later with:  uv run python -m app.cli interview --continue {session_id}")
                 return 0
             payload = pending_interrupt(self.graph.invoke(Command(resume=answer), self.config))
         values = self.graph.get_state(self.config).values
-        path = save_transcript(values)
+        path, synced = self.saver.save(values, final=True)
         print()
         print(format_summary(values, path))
+        print("  Supabase: saved" if synced else "  Supabase: not saved yet. Run:  uv run python -m app.cli sync")
         return 0
 
 
@@ -255,6 +286,149 @@ def cmd_interview(args: argparse.Namespace) -> int:
     config = run_config(setup.session_id)
     convo = _Conversation(graph, config, args.show_triage)
     return convo.run(pending_interrupt(graph.invoke(initial_state(setup, brief), config)))
+
+
+# --- stored sessions ---------------------------------------------------------------------
+
+
+def _store_and_user():
+    from app.storage.supabase_store import SupabaseStore, local_user_id
+
+    return SupabaseStore(), local_user_id()
+
+
+def _load_local_values(session_id: str) -> dict | None:
+    """The full saved state of a session from the local session database, if it is there."""
+    if not SESSIONS_DB.exists():
+        return None
+    from app.interview.graph import Deps, build_graph, run_config, sqlite_checkpointer
+
+    values = build_graph(Deps(), sqlite_checkpointer(SESSIONS_DB)).get_state(run_config(session_id)).values
+    return dict(values) if values else None
+
+
+def _local_docs() -> list[dict]:
+    import json
+
+    from app.interview.transcript import TRANSCRIPT_DIR
+
+    if not TRANSCRIPT_DIR.exists():
+        return []
+    return [json.loads(p.read_text(encoding="utf-8")) for p in TRANSCRIPT_DIR.glob("*.json")]
+
+
+def _answered(summary: dict | None) -> str:
+    s = summary or {}
+    return f"{s.get('answered', 0)} of {s.get('questions', 0)} answered"
+
+
+def cmd_sessions(args: argparse.Namespace) -> int:
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        rows = store.select("sessions", user_id, order="started_at.desc", limit=args.limit)
+        print(f"Your sessions in Supabase ({len(rows)}):")
+        items = [(r["started_at"], r["session_id"], r["company"], r["round_type"], r["status"], r["summary"])
+                 for r in rows]
+    except StoreError as exc:
+        print(f"Supabase is unreachable ({exc}). Showing the local copies instead.")
+        docs = sorted(_local_docs(), key=lambda d: (d.get("transcript") or [{}])[0].get("timestamp", ""), reverse=True)
+        items = [((d.get("transcript") or [{}])[0].get("timestamp", ""), d["session_id"], d["setup"]["company"],
+                  d["setup"]["round_type"], d.get("status"), d.get("summary")) for d in docs[:args.limit]]
+    for started, sid, company, round_type, status, summary in items:
+        print(f"  {(started or '')[:16].replace('T', ' ')}  {sid}  {company}, {round_type}, {status}, {_answered(summary)}")
+    if not items:
+        print("  (none yet)")
+    return 0
+
+
+def _print_session(session: dict, turns: list[dict]) -> None:
+    print(f"Session {session['session_id']}")
+    print(f"  {session['candidate_name']}: {session['target_role']} ({session['seniority']}) at {session['company']}")
+    print(f"  {session['round_type']}, {session['length_minutes']} minutes, status {session['status']}, "
+          f"{_answered(session.get('summary'))}")
+    for t in turns:
+        who = "Interviewer" if t["speaker"] == "interviewer" else "You"
+        print(f"\n[{t['turn_id']}] {who}: {t['text']}")
+        if t.get("triage_label"):
+            missing = f" Missing: {'; '.join(t['triage_missing'])}." if t.get("triage_missing") else ""
+            print(f"      [triage] {t['triage_label']}: {t.get('triage_reason') or ''}{missing}")
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    from app.storage.rows import turn_rows
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        rows = store.select("sessions", user_id, eq={"session_id": args.session_id})
+        if rows:
+            turns = store.select("turns", user_id, eq={"session_id": args.session_id}, order="turn_id.asc")
+            _print_session(rows[0], turns)
+            return 0
+        print("Not in Supabase. Looking at the local copies...")
+    except StoreError as exc:
+        print(f"Supabase is unreachable ({exc}). Looking at the local copies...")
+    for d in _local_docs():
+        if d["session_id"] == args.session_id:
+            session = {**d["setup"], "session_id": d["session_id"], "status": d.get("status"), "summary": d.get("summary")}
+            _print_session(session, turn_rows("", d))
+            return 0
+    print(f"No session with id {args.session_id}.")
+    return 2
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    from app.storage.sessions import sync_unsynced, unsynced
+    from app.storage.supabase_store import StoreError
+
+    waiting = unsynced()
+    if not waiting:
+        print("Nothing to sync: every local session is already in Supabase.")
+        return 0
+    print(f"{len(waiting)} local session(s) not in Supabase yet. Uploading...")
+    try:
+        store, user_id = _store_and_user()
+    except StoreError as exc:
+        print(f"Cannot sync: {exc}.")
+        return 1
+    done, error = sync_unsynced(store, user_id, load_values=_load_local_values)
+    for sid in done:
+        print(f"  uploaded {sid}")
+    if error:
+        print(f"Stopped: {error}. {len(waiting) - len(done)} session(s) still waiting; run sync again later.")
+        return 1
+    print("All synced.")
+    return 0
+
+
+def cmd_delete_my_data(args: argparse.Namespace, read_line=input) -> int:
+    from app.interview.transcript import TRANSCRIPT_DIR
+    from app.storage.sessions import delete_my_data, local_files, remote_counts
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        counts = remote_counts(store, user_id)
+    except StoreError as exc:
+        print(f"Cannot reach Supabase ({exc}), so nothing was deleted. Try again when it is back.")
+        return 1
+    files = local_files(TRANSCRIPT_DIR, SESSIONS_DB)
+    print("This permanently deletes everything stored for you:")
+    print("  Supabase: " + ", ".join(f"{n} {table}" for table, n in counts.items()))
+    print(f"  This computer: {len(files)} file(s) (saved transcripts and the session database)")
+    print("It cannot be undone.")
+    if read_line("Type delete to confirm: ").strip().lower() != "delete":
+        print("Nothing was deleted.")
+        return 0
+    try:
+        removed = delete_my_data(store, user_id, TRANSCRIPT_DIR, SESSIONS_DB)
+    except StoreError as exc:
+        print(f"Supabase failed ({exc}), so nothing was deleted. Try again later.")
+        return 1
+    print(f"Deleted your rows in Supabase and {len(removed)} local file(s).")
+    return 0
 
 
 def _add_setup_args(p: argparse.ArgumentParser, required: bool = True) -> None:
@@ -304,6 +478,20 @@ def main(argv: list[str] | None = None) -> int:
     i.add_argument("--show-triage", action="store_true",
                    help="After each answer, show how triage labelled it and why")
     i.set_defaults(func=cmd_interview)
+
+    s = sub.add_parser("sessions", help="List your past sessions")
+    s.add_argument("--limit", type=int, default=20)
+    s.set_defaults(func=cmd_sessions)
+
+    sh = sub.add_parser("show", help="Print one session with every turn")
+    sh.add_argument("session_id")
+    sh.set_defaults(func=cmd_show)
+
+    sy = sub.add_parser("sync", help="Upload sessions that were saved while Supabase was unreachable")
+    sy.set_defaults(func=cmd_sync)
+
+    d = sub.add_parser("delete-my-data", help="Delete everything stored for you, in Supabase and on this computer")
+    d.set_defaults(func=cmd_delete_my_data)
 
     args = parser.parse_args(argv)
     return args.func(args)

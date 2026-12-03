@@ -74,7 +74,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 | 1.3b Fixes from your live run: a lead-in only when its fact shares the question's topic; a follow-up asks exactly one thing | Done; 964 tests pass; live plan kept 1 related lead-in out of 5 questions | 4ca90fd |
 | Close Phase 1, move to Phase 2 | Done; 3 of 5 "Done when" items met, 1 partly, 1 open (see step 1.3) | 4ca90fd |
 | 1.3c The planner picks an exact number of questions (6 in 30 minutes), not a range | Done; 965 tests pass; live 30-minute plan had 6 questions on the first try | 195015f |
-| 1.4 Your own full 6-question round in the terminal, then fixes from it | Skipped (your call, 3 Dec) | this commit (fill in at the next step) |
+| 1.4 Your own full 6-question round in the terminal, then fixes from it | Skipped (your call, 3 Dec) | 96ecb61 |
+| 2.1 Sessions in Supabase: 6 tables with RLS, saved after every answer, offline copy plus `sync`, `sessions`, `show`, `delete-my-data` | Done; 983 tests pass plus 1 live test (passed); real 10-minute round saved: 22 turns, 3 question records | this commit (fill in at the next step) |
 
 **Current setup**
 
@@ -82,12 +83,15 @@ This file is the single source of truth for the plan. At the end of every step, 
 - Models (all in `backend/app/models.py`): Groq `openai/gpt-oss-120b` (interviewer) and `qwen/qwen3.8-27b` (planner), 8,000 tokens a minute each; Gemini `gemini-3.8-flash`; OpenRouter `nvidia/nemotron-3.5-super-vl:free`; Ollama `llama3.2` and `nomic-embed-text` (768 numbers per embedding).
 - Planner order: Gemini, Groq Qwen, OpenRouter Nemotron, Ollama. On 2 and 3 Dec 2026 Gemini hit its daily limit, so Qwen made every plan.
 - Question bank: `backend/app/planning/bank/<role>/`, one folder per role. `product_manager` has 30 questions for each of five round types, four screening openers and the fixed resume rubric.
+- Database: Supabase project `mock-interviewer`. Schema in `supabase/migrations/`, applied with `npx supabase db push --remote` (the CLI reads the password from the `SUPABASE_DB_PASSWORD` environment variable). Saving code in `backend/app/storage/`. Your rows use `LOCAL_USER_ID` from .env until Phase 6.
 - Interview: `backend/app/interview/`. Sessions are checkpointed in `backend/.cache/sessions.sqlite` and transcripts saved to `backend/.cache/transcripts/` (both gitignored, they hold your answers).
 
 **Open issues**
 
 - Lead-ins can restate the bank question instead of the cited fact. Seen on 3 Dec: "Razorpay lets small shop owners accept digital payments." before a question saying the same thing, while the cited fact was about a payment gateway. The lead-in check should also require the lead-in's main words to come from the fact and not repeat the question.
 - The two-asks check is a word pattern. It can miss a two-part question that does not use "and" plus a question word, and it can reject a fair line like "what would you cut and why". A rejected line only costs one retry.
+- The two-asks check missed "a concrete example of how you would handle X and the trade-offs you would consider" (3 Dec live run): a second ask joined by "and the" plus a noun.
+- After an off_topic answer, a follow-up once chased the off-topic content ("metrics for reducing the form fields") instead of steering back to the question.
 - Triage often leaves "missing" empty for off_topic answers. Follow-ups were still on point, but Phase 3 eval data is thinner without it.
 
 **Decisions so far**
@@ -131,6 +135,16 @@ This file is the single source of truth for the plan. At the end of every step, 
 | A follow-up asks exactly one thing: more than one "?" or "and how / and explain..." gets one retry, then a single-ask fallback | Two asks at once ("a first improvement and how you would evaluate it") let the candidate answer the easy half |
 | The planner must pick exactly `default_count` questions (6 at 30 minutes, 3 at 15); any other count gets one retry, then the bank fallback | Given "5 to 7", Qwen picked 5 every time |
 | Phase 1 closed without a finished 6-question round or a real terminal kill | Your call on 3 Dec: each part was already seen working live or in tests |
+| Sessions live in Supabase in 6 tables: users, resumes, sessions, turns, question_records, skills | Filterable fields are real columns; the plan and setup stay JSON because nothing queries inside them |
+| Every table has user_id and RLS on (own rows only, through auth.uid()) | Ready for Phase 6 logins. The backend secret key skips RLS, so `SupabaseStore` takes a user_id on every read and delete and refuses rows without one |
+| No foreign key from users to Supabase Auth yet | LOCAL_USER_ID is not a real login; Phase 6 adds the link and a "claim my data" step |
+| Every write is an upsert on the table key (turns: session id + turn id; resumes: user + content hash) | A retry, a resave after each answer or a sync never duplicates rows |
+| The resume gets an id made from the user and a hash of its text | The same resume saved again is the same row, with no read-back needed |
+| The CLI saves after every answer; the first failure gives one warning and stops trying until the final save | A paused free project must never slow the interview down |
+| A local JSON copy is always written, with a "synced" flag; `sync` uploads the unsynced ones, reading the resume from sessions.sqlite | Nothing is lost offline, and the JSON copy itself never holds the resume text |
+| `delete-my-data` deletes in Supabase first (one delete, the rest cascades), then the local files, after you type "delete" | If Supabase fails nothing local is touched, so running it again later still removes everything |
+| Plain HTTP calls to Supabase's REST API with httpx, not the supabase-py package | One less dependency, easy to fake in tests and every call is visible |
+| pgvector and the stories table move to step 2.2 | Nothing needs them before the story bank |
 | The follow-up aims at the first missing rubric point only | Sending every missing point invited the model to ask about several at once |
 
 ## Tech stack
@@ -344,15 +358,19 @@ Tests with scripted answers for every triage category, follow-up limit, time bud
 ### Step 2.1 — Database schema in Supabase
 
 ```text
-Read CLAUDE.md first. Plan before building, and show me the table design before creating anything.
+Only Phase 2, step 2.1. Read CLAUDE.md and docs/PLAN.md first. Plan first, and show me the table design before creating anything.
 
-Phase 2, step 1: move storage to Supabase Postgres.
-1. Tables: users, sessions (setup, plan, status, timestamps), turns (session, speaker, text, timestamp, triage label), answers (session, question id, final answer text, follow-ups used), skills (user, skill name such as "quantifying impact", current level 1-5, evidence answer ids, updated at), stories (user, title, situation, action, result, metrics, tags, embedding, embedding model name).
-2. Enable the pgvector extension. Store which embedding model and dimension each row used, so we can re-embed if we change models.
-3. Every table has user_id, and Row Level Security is ON from day one, even though I'm the only user now.
-4. Write the schema as SQL migration files in /supabase/migrations so it can be recreated from scratch.
-5. Replace the local transcript file with writes to these tables. If Supabase is unreachable (e.g. the free project is paused), save locally and sync later, with a clear warning.
-Explain each table and why it exists. Commit.
+Goal: save every session in Supabase Postgres instead of only local JSON, using the shapes we already have (SessionSetup with its session id, the plan, transcript turns with turn ids and triage label/reason/missing points, and the per-question records).
+
+1. Tables (all with user_id): users; sessions (setup without the resume text, plan, status, start/end times, summary); turns (one row per transcript turn, keyed by session id + turn id); question_records (per question: status, follow-ups used, minutes); resumes (resume text and its parsed bullets, separate so it can be deleted on its own); skills (skill name e.g. "quantifying impact", level 1-5, evidence turn ids, updated at). Stories come in step 2.2, so not yet.
+2. Migrations as SQL files in supabase/migrations, applied with npx supabase (link the project using the database password in .env). The schema must be recreatable from scratch.
+3. Row Level Security ON for every table from day one, with policies based on the logged-in user. Explain in plain language: our backend uses the secret key, which bypasses RLS, so until Phase 6 adds real logins the backend itself must always filter by user_id. Use one fixed local user id for now (from .env).
+4. Saving: write to Supabase as the interview runs (after each turn) and at the end. Writes must be safe to repeat (upsert by session id + turn id), so a retry or resync never duplicates rows.
+5. Offline: if Supabase is unreachable (e.g. the free project is paused), keep the local JSON transcript, show a clear warning, and add a sync command that uploads unsynced sessions later.
+6. CLI: "sessions" lists my past sessions; "show <session id>" prints one; "delete-my-data" removes everything for my user (with a confirmation prompt).
+7. Use the secret key only in the backend, never printed or logged.
+Tests with fakes for: upserts not duplicating, offline save then sync, delete-my-data. Plus ONE live test against my Supabase project, skipped unless an env flag is set, that saves a short scripted session and reads it back.
+Then run one real 10-minute interview and confirm it appears in Supabase (show me the row counts). Update PLAN.md progress and decisions, commit and explain each table in plain language.
 ```
 
 ### Step 2.2 — Story bank with embeddings
@@ -362,7 +380,7 @@ Read CLAUDE.md first. Plan before building.
 
 Phase 2, step 2: the story bank.
 1. A story extractor that reads my resume and turns it into STAR stories (situation, action, result, metrics, tags). It must ONLY use facts in the resume; anything uncertain is marked "needs detail" instead of invented. I review and approve each story in the CLI before it is saved.
-2. Embeddings with Ollama (embedder role). If Ollama is not running, queue the embedding and continue.
+2. Embeddings with Ollama (embedder role). If Ollama is not running, queue the embedding and continue. A new migration adds the pgvector extension and the stories table (user_id, title, situation, action, result, metrics, tags, embedding, embedding model name and dimension so we can re-embed if we change models), with RLS on like every other table.
 3. A search function: given a question, return the 3 most relevant stories with similarity scores.
 4. After each session, compare each answer's story with the bank: if a clearly better-matching story exists, note it for the debrief ("for this question, your payments launch story fits better"). Never interrupt the live interview with this.
 5. Deduplicate: a new story that is over 90% similar to an existing one is merged, not added.
@@ -378,7 +396,7 @@ Phase 2, step 3: use memory in planning.
 1. After each session, update the skills table from the transcript (for now a simple rule-based pass; the real grader comes in Phase 3).
 2. Before planning, load a SHORT memory summary for the planner: top 3 weak skills, stories already used with this company, and the last session's date and round type. Keep it under 300 words: explain why we don't load everything.
 3. The planner must include at least 2 questions targeting weak skills and must avoid repeating a question from the last 3 sessions.
-4. A CLI command to show what the system remembers about me, and one to delete all my data.
+4. A CLI command to show what the system remembers about me. ("delete-my-data" already exists from step 2.1; extend it to cover the stories and skills tables.)
 Commit and explain what goes into the planner's context and why.
 ```
 
@@ -584,6 +602,7 @@ Phase 6, step 2: multiple users.
 3. Resume and recordings are private to their owner; "delete my data" removes everything including stored audio.
 4. A short privacy note in the app: what's stored, where, and how to delete it.
 5. Resume text in traces: the planner sends the resume to the model for the experience and screening rounds, so it shows up in LangSmith traces today. Before anyone else uses the app, hide resume text in traces (mask the inputs of those calls) or turn tracing off for them, and add a test that a planner trace holds no resume text.
+6. Claim my data: rows made before logins carry LOCAL_USER_ID, so the RLS policies (user_id = auth.uid()) would hide them from my new login. Add a one-time "claim my data" step that moves every row from LOCAL_USER_ID to the new login's user id, then add the foreign key from users.user_id to auth.users.
 Tests for cross-user access. Commit and explain.
 ```
 
