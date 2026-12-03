@@ -71,8 +71,9 @@ This file is the single source of truth for the plan. At the end of every step, 
 | 1.2c Resume questions: names and numbers must come from the cited line or its job heading | Done; 902 tests pass | 172828a |
 | 1.3 The interview loop in LangGraph: 17 nodes, triage role, SQLite checkpointer, `interview` CLI with `--continue` | Done; 941 tests pass; live 15-minute run with every call under 700 input tokens | ecc9f15 |
 | 1.3a A pasted multi-paragraph answer stays one answer (it was split at each line, so the blank lines became empty answers) | Done; 946 tests pass | b475016 |
-| 1.3b Fixes from your live run: a lead-in only when its fact shares the question's topic; a follow-up asks exactly one thing | Done; 964 tests pass; live plan kept 1 related lead-in out of 5 questions | this commit (fill in at the next step) |
-| Close Phase 1, move to Phase 2 | Done; 3 of 5 "Done when" items met, 1 partly, 1 open (see step 1.3) | this commit (fill in at the next step) |
+| 1.3b Fixes from your live run: a lead-in only when its fact shares the question's topic; a follow-up asks exactly one thing | Done; 964 tests pass; live plan kept 1 related lead-in out of 5 questions | 4ca90fd |
+| Close Phase 1, move to Phase 2 | Done; 3 of 5 "Done when" items met, 1 partly, 1 open (see step 1.3) | 4ca90fd |
+| 1.3c The planner picks an exact number of questions (6 in 30 minutes), not a range | Done; 965 tests pass; live 30-minute plan had 6 questions on the first try | this commit (fill in at the next step) |
 | 1.4 Your own full 6-question round in the terminal, then fixes from it | Open, carried into Phase 2 | — |
 
 **Current setup**
@@ -86,7 +87,6 @@ This file is the single source of truth for the plan. At the end of every step, 
 **Open issues**
 
 - Lead-ins can restate the bank question instead of the cited fact. Seen on 3 Dec: "Razorpay lets small shop owners accept digital payments." before a question saying the same thing, while the cited fact was about a payment gateway. The lead-in check should also require the lead-in's main words to come from the fact and not repeat the question.
-- The planner usually picks the fewest questions it may (5 in a 30-minute round), so a 6-question round is luck. Telling it to aim for `default_count` (6 at 30 minutes) would fix this.
 - The two-asks check is a word pattern. It can miss a two-part question that does not use "and" plus a question word, and it can reject a fair line like "what would you cut and why". A rejected line only costs one retry.
 - Triage often leaves "missing" empty for off_topic answers. Follow-ups were still on point, but Phase 3 eval data is thinner without it.
 
@@ -129,6 +129,7 @@ This file is the single source of truth for the plan. At the end of every step, 
 | A session shows in LangSmith as one thread (grouped by session id), not one trace | Every interrupt ends a run, so each answer starts a new run |
 | A lead-in needs the planner's "relevance" note and must share a real topic word with the question or its rubric; otherwise it is dropped with a note | On 3 Dec "Razorpay is an Indian fintech company" came before a marketplace search question. The model alone marks almost anything relevant, so code backs it up. Dropping a fine lead-in only costs context |
 | A follow-up asks exactly one thing: more than one "?" or "and how / and explain..." gets one retry, then a single-ask fallback | Two asks at once ("a first improvement and how you would evaluate it") let the candidate answer the easy half |
+| The planner must pick exactly `default_count` questions (6 at 30 minutes, 3 at 15); any other count gets one retry, then the bank fallback | Given "5 to 7", Qwen picked 5 every time |
 | The follow-up aims at the first missing rubric point only | Sending every missing point invited the model to ask about several at once |
 
 ## Tech stack
@@ -321,7 +322,7 @@ Tests with scripted answers for every triage category, follow-up limit, time bud
 
 **Done when**
 
-- [ ] You complete a full 6-question round in the terminal. **Open (3 Dec):** no round has been finished yet, and 30-minute plans so far had 5 questions. Carried into Phase 2 as step 1.4.
+- [ ] You complete a full 6-question round in the terminal. **Open (3 Dec):** no round has been finished yet. 30-minute plans now have 6 questions (step 1.3c). Carried into Phase 2 as step 1.4.
 - [x] A vague answer gets a pointed follow-up; a good one moves on. Seen in sessions 05b46b35 and 0033dc8e.
 - [x] Asking "can you clarify what you mean by X?" gets an answer, not a hint. "India only, or global?" got scope advice and no hint.
 - [ ] Killing the terminal mid-session and restarting resumes at the same question. **Partly (3 Dec):** a simulated crash test and `/quit` plus `--continue` both resume at the same question; a real kill of the terminal is still to try.

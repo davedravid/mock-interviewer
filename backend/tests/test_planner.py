@@ -78,6 +78,14 @@ def run(reply_or_chat, s=None, brief=BRIEF):
     return plan_round(s or setup(), brief, chat_factory=lambda: chat, bank=BANK), chat
 
 
+def test_a_range_is_not_enough_the_model_must_pick_the_target_count():
+    # Qwen kept picking the fewest allowed (5 of 5 to 7); a 30-minute round now asks for exactly 6.
+    plan, chat = run(FakeChat({"questions": REST}, GOOD))
+    assert "Pick exactly 6 questions" in chat.calls[0][0].content
+    assert "it had 5 questions, it must have exactly 6" in chat.calls[1][-1].content
+    assert len(plan.questions) == 6 and not plan.fallback
+
+
 def with_lead(lead_in, fact_used="F2", bank_id="ps-25", relevance=None, s=None, brief=BRIEF):
     plan, chat = run({"questions": [q(bank_id, lead_in, fact_used, relevance=relevance), *REST]}, s, brief)
     return plan.questions[0], plan
@@ -115,13 +123,14 @@ def test_plan_fits_the_time_limit():
 
 
 def test_model_asking_for_too_much_time_is_scaled_down():
-    plan, _ = run({"questions": [q(i, minutes=15) for i in ("ps-01", "ps-02", "ps-03", "ps-04", "ps-05")]})
+    plan, _ = run({"questions": [q(i, minutes=15) for i in ("ps-01", "ps-02", "ps-03", "ps-04", "ps-05", "ps-06")]})
+    assert not plan.fallback
     assert plan.total_minutes <= 30
 
 
-def test_short_session_gets_three_or_four_questions_of_at_least_three_minutes():
-    plan, _ = run({"questions": REST[:4]}, setup(minutes=15))
-    assert len(plan.questions) == 4
+def test_short_session_gets_three_questions_of_at_least_three_minutes():
+    plan, _ = run({"questions": REST[:3]}, setup(minutes=15))
+    assert len(plan.questions) == 3
     assert all(x.minutes >= 3 for x in plan.questions)
     assert plan.total_minutes <= 15
 
@@ -129,7 +138,7 @@ def test_short_session_gets_three_or_four_questions_of_at_least_three_minutes():
 def test_too_many_questions_for_a_short_session_is_retried():
     plan, chat = run(FakeChat(GOOD, {"questions": REST[:3]}), setup(minutes=15))
     assert len(chat.calls) == 2
-    assert "it must have 3 to 4" in chat.calls[1][-1].content
+    assert "it must have exactly 3" in chat.calls[1][-1].content
     assert len(plan.questions) == 3
 
 
@@ -321,7 +330,7 @@ def test_company_name_with_an_apostrophe_is_not_a_new_name():
 
 def test_behavioural_questions_never_get_a_lead_in():
     reply = {"questions": [q("bh-04", "Acme launched Acme Payouts in 2026.", "F1"),
-                           q("bh-01"), q("bh-02"), q("bh-03"), q("bh-05")]}
+                           q("bh-01"), q("bh-02"), q("bh-03"), q("bh-05"), q("bh-06")]}
     plan, chat = run(reply, setup(round_type="behavioural"))
     assert plan.questions[0].text == PM.get("bh-04").text
     assert not any(x.has_lead_in for x in plan.questions)

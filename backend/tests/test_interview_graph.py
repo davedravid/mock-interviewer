@@ -30,7 +30,7 @@ from app.research.brief import BriefPart, CompanyBrief, _estimate
 from app.session.setup import SessionSetup
 
 PM = load_bank().role("product_manager")
-PLAN_IDS = ["ps-01", "ps-02", "ps-03", "ps-04", "ps-05"]
+PLAN_IDS = ["ps-01", "ps-02", "ps-03", "ps-04", "ps-05", "ps-06"]
 
 
 class Clock:
@@ -130,7 +130,7 @@ def test_session_plans_introduces_and_asks_the_full_question_word_for_word():
     s = Session()
     kinds = [t["kind"] for t in s.turns]
     assert kinds == ["intro", "ask"]
-    assert "Hi Sam" in s.turns[0]["text"] and "5 questions" in s.turns[0]["text"]
+    assert "Hi Sam" in s.turns[0]["text"] and "6 questions" in s.turns[0]["text"]
     assert s.turns[1]["text"] == PM.get("ps-01").text  # no rewording
     assert s.waiting == {"type": "answer", "prompt": PM.get("ps-01").text, "question_id": "ps-01"}
     assert s.values["status"] == "interviewing"
@@ -259,7 +259,9 @@ def test_total_time_goes_to_wrap_up_and_leaves_later_questions_unreached():
         s.say("Thin answer.", after=MAX_GAP_SECONDS - 1)
     assert s.last()["kind"] == "wrap_up" and s.waiting["type"] == "closing"
     statuses = [r["status"] for r in s.values["questions"]]
-    assert statuses == ["timed_out", "timed_out", "timed_out", "pending", "pending"]
+    # Six questions of about 4 minutes each. Each answer takes 5 minutes, so every question times
+    # out, and the sixth answer passes the wrap-up point before the last question is asked.
+    assert statuses == ["timed_out", "timed_out", "timed_out", "timed_out", "timed_out", "pending"]
 
 
 def test_time_away_is_capped():
@@ -290,7 +292,7 @@ def test_decide(kw, expected):
 
 def test_full_round_wraps_up_asks_for_questions_and_ends(tmp_path):
     s = Session(["complete"] * 5)
-    for _ in range(5):
+    for _ in range(len(PLAN_IDS)):
         s.say("A full answer with a user, a fix and a metric.")
     assert s.last()["text"] == say.WRAP_UP_LINE and s.waiting["type"] == "closing"
     s.say("What does the team work on next quarter?")
@@ -304,15 +306,15 @@ def test_full_round_wraps_up_asks_for_questions_and_ends(tmp_path):
 
     path = save_transcript(s.values, tmp_path)
     doc = json.loads(path.read_text(encoding="utf-8"))
-    assert doc["summary"]["answered"] == 5 and "resume_text" not in doc["setup"]
+    assert doc["summary"]["answered"] == 6 and "resume_text" not in doc["setup"]
     assert doc["transcript"][2]["kind"] == "answer" and doc["transcript"][2]["triage"]["label"] == "complete"
     summary = format_summary(s.values, path)
-    assert "5 answered, 0 skipped, 0 timed out" in summary and str(path) in summary
+    assert "6 answered, 0 skipped, 0 timed out" in summary and str(path) in summary
 
 
 def test_no_questions_for_the_interviewer_gets_the_short_close():
     s = Session(["complete"] * 5)
-    for _ in range(5):
+    for _ in range(len(PLAN_IDS)):
         s.say("Full answer.")
     s.say("No, thank you.")
     assert s.last()["text"] == say.CLOSING_NONE_LINE

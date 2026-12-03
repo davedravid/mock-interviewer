@@ -233,7 +233,7 @@ class _ResumeDraft(BaseModel):
 SYSTEM_PROMPT = """You plan one mock interview round by picking questions from a question bank.
 
 Rules:
-1. Pick {low} to {high} questions from the bank list, each bank id at most once. Prefer questions that fit the company and role. Order them like a real interview: an easier opener first, the hardest in the middle.
+1. Pick exactly {target} questions from the bank list, each bank id at most once. Prefer questions that fit the company and role. Order them like a real interview: an easier opener first, the hardest in the middle.
 2. Never change a bank question. Its text is fixed.
 3. Only add a "lead_in" when a company fact is about the same topic as the question (for example a payments fact before a payments question). A lead-in is ONE short sentence (at most {max_words} words) that states ONE fact from "Facts you may use". Put that fact's id in "fact_used" and say in "relevance" which topic the fact and the question share. If no fact is about the question's topic, leave "lead_in", "fact_used" and "relevance" empty and use the bank question alone. Most questions need no lead-in.
 4. The lead-in only states the fact. Never say the company wants, plans or will do anything. The bank question that follows talks about "your company".
@@ -479,9 +479,10 @@ def _resume_message(setup: SessionSetup, lines: ResumeLines) -> str:
 def _problems(draft: _Draft, pool: dict[str, BankQuestion], length: int, round_type: RoundType) -> list[str]:
     """Reasons the whole reply is unusable. Empty means it can be used."""
     problems = []
-    low, high = count_range(length, round_type)
-    if not low <= len(draft.questions) <= high:
-        problems.append(f"it had {len(draft.questions)} questions, it must have {low} to {high}")
+    # An exact count, not a range: given a range the model picks the fewest.
+    target = default_count(length, round_type)
+    if len(draft.questions) != target:
+        problems.append(f"it had {len(draft.questions)} questions, it must have exactly {target}")
     ids = [q.bank_id for q in draft.questions]
     unknown = [i for i in ids if i not in pool]
     if unknown:
@@ -740,10 +741,10 @@ def _plan_bank_round(setup, bank, role, brief, chat_factory) -> RoundPlan:
     facts = _Facts(facts_list)
     pool_list = role.for_round(setup.round_type)
     pool = {q.id: q for q in pool_list}
-    low, high = count_range(setup.length_minutes, setup.round_type)
+    target = default_count(setup.length_minutes, setup.round_type)
 
     round_rule = BEHAVIOURAL_RULE if setup.round_type == RoundType.BEHAVIOURAL else ""
-    system = SYSTEM_PROMPT.format(low=low, high=high, max_words=MAX_LEAD_IN_WORDS,
+    system = SYSTEM_PROMPT.format(target=target, max_words=MAX_LEAD_IN_WORDS,
                                   minutes=question_minutes(setup.length_minutes), round_rule=round_rule)
     base = [SystemMessage(system), HumanMessage(_user_message(setup, pool_list, facts))]
     token_log.info("plan prompt ~%d tokens, %d bank questions, %d usable and %d background facts",
