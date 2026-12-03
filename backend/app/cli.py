@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -126,6 +127,43 @@ SESSIONS_DB = Path(__file__).resolve().parents[1] / ".cache" / "sessions.sqlite"
 SETUP_FIELDS = ("name", "company", "role", "round", "seniority")
 
 
+PASTE_SETTLE_SECONDS = 0.05  # time for the rest of a paste to reach the terminal
+
+
+def _lines_waiting() -> bool:
+    """True when more typed or pasted text is already sitting in the terminal."""
+    import time
+
+    time.sleep(PASTE_SETTLE_SECONDS)
+    if os.name == "nt":
+        import msvcrt
+
+        return msvcrt.kbhit()
+    import select
+
+    return bool(select.select([sys.stdin], [], [], 0)[0])
+
+
+def read_answer(prompt: str, *, read_line=input, more_waiting=_lines_waiting, interactive=None) -> str:
+    """One answer from the terminal.
+
+    A pasted answer with several paragraphs arrives as several lines at
+    once. After the first line, any lines already waiting are joined into
+    the same answer, so a paste is never split into separate answers. A
+    typed answer still ends with one Enter. Piped input (scripts, tests)
+    stays one line per answer.
+    """
+    first = read_line(prompt)
+    if interactive is None:
+        interactive = sys.stdin.isatty()
+    if not interactive:
+        return first
+    lines = [first]
+    while more_waiting():
+        lines.append(read_line(""))
+    return "\n".join(lines).strip()
+
+
 class _Conversation:
     """Prints the session as it happens and feeds answers back into the graph."""
 
@@ -167,7 +205,7 @@ class _Conversation:
             if payload.get("type") == "confirm_company":
                 print(f"\n{payload['prompt']}")
             try:
-                answer = input("\nYou: " if payload.get("type") != "confirm_company" else "> ")
+                answer = read_answer("\nYou: " if payload.get("type") != "confirm_company" else "> ")
             except (EOFError, KeyboardInterrupt):
                 answer = "/quit"
             if answer.strip().lower() in ("/quit", "/exit"):

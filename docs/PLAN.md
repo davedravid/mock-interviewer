@@ -69,7 +69,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 | 1.2a Company context as one cited lead-in sentence; bank question unchanged; India/Indian word forms | Done; 291 tests pass | 58cca40 |
 | 1.2b Bank by role (150 questions), job title mapping, experience and screening rounds from the resume | Done; 897 tests pass | 5e6c547 |
 | 1.2c Resume questions: names and numbers must come from the cited line or its job heading | Done; 902 tests pass | 172828a |
-| 1.3 The interview loop in LangGraph: 17 nodes, triage role, SQLite checkpointer, `interview` CLI with `--continue` | Done; 941 tests pass; live 15-minute run with every call under 700 input tokens | this commit (fill in at the next step) |
+| 1.3 The interview loop in LangGraph: 17 nodes, triage role, SQLite checkpointer, `interview` CLI with `--continue` | Done; 941 tests pass; live 15-minute run with every call under 700 input tokens | ecc9f15 |
+| 1.3a A pasted multi-paragraph answer stays one answer (it was split at each line, so the blank lines became empty answers) | Done; 946 tests pass | this commit (fill in at the next step) |
 | 1.4 Your own full 6-question round in the terminal, then fixes from it | Next | — |
 
 **Current setup**
@@ -120,6 +121,7 @@ This file is the single source of truth for the plan. At the end of every step, 
 | Interview state is plain JSON; each transcript turn is one future Supabase row with turn id, timestamp, question id and triage (label, reason, missing points, who decided) | The checkpointer, the saved transcript, Phase 2 and the Phase 3 grader all use the same shape |
 | Time counts the gaps between turns, each capped at 5 minutes | A crash or time away from the keyboard does not eat the session |
 | `interview --continue <session id>` resumes a session | `--resume` already means the resume file |
+| In the terminal, lines already waiting after the first line join the same answer; piped input stays one line per answer | A paste arrives all at once, so it is one answer; typing still ends with one Enter |
 | A session shows in LangSmith as one thread (grouped by session id), not one trace | Every interrupt ends a run, so each answer starts a new run |
 
 ## Tech stack
