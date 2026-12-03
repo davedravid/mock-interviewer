@@ -9,3 +9,8 @@ __pycache__/
 # Local caches, like company briefs
 .cache/
 supabase/.temp/
+
+# Calibration kit files: they hold your real interview answers and scores.
+# Rebuild them any time with: calibration export
+docs/calibration/*.csv
+docs/calibration/answers.md

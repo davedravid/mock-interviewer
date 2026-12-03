@@ -30,6 +30,8 @@ KEYS = {
     "stories": ("story_id",),
     "grades": ("session_id", "question_id", "dimension"),
     "contests": ("contest_id",),
+    "calibration_answers": ("user_id", "answer_id"),
+    "human_scores": ("user_id", "answer_id", "judge"),
 }
 # Database functions the backend may call. Each one takes the user id.
 RPCS = {"match_stories": "match_user_id"}

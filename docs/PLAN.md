@@ -85,6 +85,7 @@ This file is the single source of truth for the plan. At the end of every step, 
 | Move to Phase 3; Known issues list | Done | 95e8423 |
 | 3.1 Grader after the interview: one call per question, 5 dimensions with a quote and turn id each, quotes checked word for word in code (one retry, then low confidence), no name, resume, brief or lead-in sent. Debrief: summary, top 2 strengths and fixes with quotes, an outline for the weakest answer from one approved story (numbers and names checked), the story suggestions line. Skills now come from grader scores. `grade`, `debrief`, `contest` commands; auto grade at the end of an interview. New `grades` and `contests` tables, `sessions.debrief` and `graded_at` (migration approved) | Done; 1084 tests pass. With your approval 5e55a0d1 counts again and the 2 product sense sessions are practice tests. All 3 graded: 45 of 45 quotes checked, none low confidence | 7730698 |
 | LangSmith trace limit: the test suite used 4,864 of the 5,000 free traces in 22 runs on 3 Dec (one fake session id, "sess-1", had 1,650). Tests now lock tracing off four ways and fail if anything tries to reach LangSmith; real CLI runs are still traced. Grading is one `grade_session` trace per session with only the session id as input | Done; 1090 tests pass. Limit resets 1 Jan 2027, 00:00 UTC | d63ef18 |
+| 3.2 part 1 Human calibration kit: 20 answers (9 of yours from all 3 sessions, practice tests included, plus 11 written at set quality levels), `answers.csv` and `answers.md` for judges, a one-page guide, 3 blank score sheets, `calibration build`, `export`, `import` and `status`. New `calibration_answers` (with the hidden key) and `human_scores` tables (migration approved). Steps 3.2 and 3.3 now run locally; LangSmith comes in step 3.4 | Done; 1113 tests pass. Kit built from your sessions; nothing scored yet | this commit (fill in at the next step) |
 
 **Current setup**
 
@@ -121,7 +122,7 @@ From your test sessions. Items marked **3.3 follow-up eval** become cases in ste
 - In 5e55a0d1 one pasted answer stopped at "my team" after 1,037 characters while two answers of about 1,000 characters came through whole, so the cause is not a fixed limit. Not found; the CLI now warns when a long answer stops mid-sentence.
 - Your skill levels now rest on one session (5e55a0d1, 5 graded answers): every dimension is level 4 or 5, so the planner has no weak skill to target yet. The grader may also be generous: Q3 got 5 on every dimension. Step 3.2 measures that against human scores.
 - The outline check catches new numbers and names, not new claims. In the product sense debrief it wrote "for customer support automation" next to a story that may not say that. The same limit as story drafts; a claim check is a Phase 3 eval case.
-- LangSmith refuses new traces until the limit resets on 1 Jan 2027 at 00:00 UTC (05:30 in India), so until then real CLI runs print a 429 warning and nothing they do shows in LangSmith. Everything else works. Steps 3.2 and 3.3 need LangSmith datasets and experiments, so they wait for the reset (your call, 3 Dec).
+- LangSmith refuses new traces until the limit resets on 1 Jan 2027 at 00:00 UTC (05:30 in India), so until then real CLI runs print a 429 warning and nothing they do shows in LangSmith. Everything else works. Steps 3.2 and 3.3 do not wait for it: they run locally now, and step 3.4 moves them into LangSmith after the reset.
 - Triage often leaves "missing" empty for off_topic answers. Follow-ups were still on point, but Phase 3 eval data is thinner without it.
 
 **Decisions so far**
@@ -207,7 +208,13 @@ From your test sessions. Items marked **3.3 follow-up eval** become cases in ste
 | After a skip request the interviewer says "Sure, let's move on." | "Thank you" for not answering sounded odd |
 | Tests switch LangSmith tracing off in conftest, four ways: every tracing switch is "false"; the API key is empty and the endpoint is a dead local port; langsmith's global switch is off and its cached env values are cleared; an autouse fixture fails any test that starts with tracing on or sends a request to LangSmith. `test_no_tracing.py` runs the paths that used to trace, proves its checks catch a forced leak, and checks a real CLI process still traces | The 2.3a fix only set two env vars, and only after the limit was already gone. LangSmith's own numbers: 4,864 of 5,005 traces this month came from 22 test runs (230 to 640 a minute); langsmith caches env values and its pytest plugin loads before conftest, so env vars alone are fragile |
 | Grading is one LangSmith trace per session (`grade_session`), with only the session id as its input | Before, every grader call and every failed provider attempt was its own trace. One trace is cheaper and easier to read, and the answers are already in the model calls nested inside |
-| Steps 3.2 and 3.3 wait for the LangSmith reset on 1 Jan 2027 instead of a paid plan or a fresh workspace | Your call, 3 Dec. Both store their data in LangSmith datasets and experiments, which the used-up limit blocks |
+| Steps 3.2 and 3.3 are built locally now (CSV files, Supabase tables and plain Python scripts). A small step 3.4 moves the calibration set, the eval cases and the eval runs into LangSmith datasets and experiments in January, after the trace limit resets | Your call, 3 Dec (it replaces the earlier "wait for 1 Jan"). The work does not need LangSmith to be useful, and the local data is what gets uploaded later |
+| The calibration set is all your answered questions from every session, practice tests included, plus answers written on purpose at set levels (vague, all-"we", no numbers, strong, wandering, middling) to reach 20. They use made-up work, never your resume. Shuffled with a fixed seed and numbered A01 to A20 | Your rule: for calibration only the text matters, not who wrote it. Your 9 real answers were mostly strong, so the written ones fill the weak and middle range |
+| The set and its hidden key (synthetic or real, and for real ones the session, question and turns) live in Supabase in `calibration_answers`; judge scores in `human_scores`, one row per judge and answer | One place for the part 2 eval script, step 3.3 and the January upload. The key sits in a column the export never reads, so it cannot be sent by mistake. It survives losing this computer and delete-my-data cascades to it. A local file would sit in the gitignored cache, which is easy to lose |
+| Judges get only `answers.csv` (or `answers.md`, same content), the guide and a blank sheet: answer id, the bank question and the answer with its follow-ups, your name replaced with "the candidate". No scores, no names, no sign of which answers are written | Blind scoring. The interviewer lines are context; judges score the candidate's words |
+| The answers file and the score sheets are written to `docs/calibration/` but gitignored; only the guide is committed. `calibration export` writes them again from Supabase, same ids | They hold your real interview answers, and the repo rule keeps transcripts out of git |
+| The guide uses the same 1, 3 and 5 anchors as the grader prompt | Humans and the grader must score against the same scale, or disagreement only measures different instructions |
+| `calibration import` checks a whole sheet first (one judge name, known ids, whole numbers 1 to 5, no half-filled rows) and saves nothing if anything is wrong; it reads Excel and Google Sheets CSVs (commas or semicolons, old Windows encoding, "4.0"). Importing a judge again replaces their rows. Rebuilding the set is refused once anyone has scored it, unless `--force` | A half-imported sheet would skew the averages silently. Rebuilding would renumber the answers under the scores |
 | Trace budget: a 6-question interview is about 14 traces (1 for the company brief, about 13 for the interview, one per answer, because each answer restarts the graph). Grading adds 1. So about 15 per session, or about 300 sessions on the free 5,000 a month | Counted from your real sessions in LangSmith: 5e55a0d1 used 14, 80208322 used 13 |
 | The 2.3 demo ran under a throwaway user id, deleted afterwards | Your call: deliberately weak answers must not count in your real skill levels |
 | The grader runs only after the interview, as its own role in JSON mode, one call per question | A grader inside the interview would add delay to every turn and could leak scores into the follow-ups. One question per call keeps each call small (Groq's 8,000 tokens a minute) and stops answers being compared with each other |
@@ -517,15 +524,24 @@ Tests with fakes: every score has a verified quote; a fake quote is caught; no r
 
 ### Step 3.2 — Human calibration set
 
-```text
-Read CLAUDE.md first. Plan before building.
+Built locally in two parts (your call, 3 Dec). Part 1 is the kit, done. Part 2 is the eval script, once the score sheets are back. LangSmith comes in step 3.4.
 
-Phase 3, step 2: calibrate the grader against humans.
-1. Export 20 answers from my sessions (mixed quality) to a CSV with the question and answer only: no AI scores visible.
-2. I and two friends will score them 1-5 on the same five dimensions. Provide a short scoring guide for human judges.
-3. Import the human scores into a LangSmith dataset.
-4. An eval script that runs the grader on those 20 answers and reports: % of scores within 1 point of the human average, average difference (positive = grader is too generous), and the 3 answers with the biggest disagreement.
-5. Run the same eval with a second grader from a different model family via OpenRouter, and show both results side by side.
+```text
+Step 3.2, part 1: the human calibration kit. Plan first, then build.
+1. Pick about 20 answers of mixed quality. Use answers from ALL my sessions, including the practice tests (for calibration it doesn't matter who wrote them, only that humans and the grader score the same text). If there aren't 20 good ones, write a few extra answers yourself at deliberately different quality levels (vague, all-"we", no numbers, strong), and mark them as synthetic in a hidden key file.
+2. Export to docs/calibration/answers.csv: answer id, the question, and the full answer text (including follow-up exchanges for that question). No AI scores, no names, nothing showing which answers are synthetic.
+3. A one-page scoring guide (docs/calibration/guide.md) for human judges: the 5 dimensions (structure, depth, impact, own role, communication), with what a 1, 3 and 5 look like for each, and a short example.
+4. A blank score sheet per judge (judge_name, answer id, 5 scores, optional note).
+5. An import command that reads filled score sheets back in and saves them (Supabase or a local file, your choice; explain why).
+Commit and tell me exactly what to send my friends.
+```
+
+```text
+Step 3.2, part 2 (after the sheets are back): measure the grader against the humans.
+1. An eval script that runs the grader on the calibration answers (from calibration_answers) and reports: % of scores within 1 point of the human average, average difference (positive = grader is too generous), and the 3 answers with the biggest disagreement. Show your own agreement separately from your friends' (you know which answers are yours).
+2. Also report real answers and written ones separately, using the hidden key.
+3. Run the same eval with a second grader from a different model family via OpenRouter, and show both results side by side.
+4. Save each run's results locally (Supabase or a results file) so step 3.4 can upload them.
 Explain every metric in plain language. Commit.
 ```
 
@@ -538,16 +554,22 @@ Phase 3, step 3: evals for the parts that are easy to break.
 1. Triage eval: about 40 labelled answers (including tricky ones: an answer that sounds good but has no numbers, a long answer that never answers the question, a joke) -> accuracy per category.
 2. Follow-up eval: for 20 vague answers, does the follow-up target the actual gap and ask exactly one thing? Use an LLM judge, and spot-check 5 by hand. Include the known gaps in `KNOWN_GAP_TWO_ASKS` (backend/tests/test_interview_graph.py), like "a concrete example of how you would handle X and the trade-offs you would consider", and every Known issues row marked "3.3 follow-up eval" (like the all-"we" behavioural answer that must be asked about your own role first). When the eval covers them, the expected-failure test can go.
 3. Contested scores from step 3.1 (the `contests` table, rows with `for_eval`) are added to the grader dataset automatically.
-4. One command runs all evals and prints a summary; save each run as a LangSmith experiment so I can compare prompt versions.
+4. One command runs all evals and prints a summary; save each run locally (with the prompt version) so two runs can be compared side by side. Step 3.4 moves the runs into LangSmith experiments.
 5. A rule in CLAUDE.md: any prompt change must be followed by running the evals, and a drop of more than 5 points blocks the change.
-Commit and explain how to read a LangSmith experiment comparison.
+Commit and explain how to read a comparison of two runs.
+```
+
+### Step 3.4 — Move calibration and evals into LangSmith (January)
+
+```text
+After the LangSmith trace limit resets (1 Jan 2027): upload the calibration set with human scores and the eval cases (including contested scores) as LangSmith datasets, and run the grader eval and the step 3.3 evals as LangSmith experiments, so two prompt versions show side by side. Check the trace budget first: about 15 traces per interview, tests never trace. Commit and explain how to read a LangSmith experiment comparison.
 ```
 
 **Done when**
 
 - [x] Every score in the debrief quotes your words (3.1: 45 of 45 scores across your 3 sessions had a quote checked word for word; a score whose quote fails twice is marked low confidence and shown without one)
 - [ ] Grader agrees with humans within 1 point on 80% of answers (if not, you know why from the disagreement list)
-- [ ] You can show two prompt versions compared side by side in LangSmith
+- [ ] You can show two prompt versions compared side by side in LangSmith (step 3.4, January; locally from step 3.3)
 - [ ] A contested score shows up in the eval dataset (3.1 saves and flags it; step 3.3 adds it to the dataset)
 
 **Ask me after**

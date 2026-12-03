@@ -15,6 +15,8 @@
     uv run python -m app.cli grade <session id>
     uv run python -m app.cli debrief <session id>
     uv run python -m app.cli contest <session id>
+    uv run python -m app.cli calibration build
+    uv run python -m app.cli calibration import docs\\calibration\\scores_judge1.csv
     uv run python -m app.cli sync
     uv run python -m app.cli delete-my-data
     uv run python -m app.cli stories build --resume C:\\path\\cv.pdf
@@ -753,6 +755,115 @@ def cmd_contest(args: argparse.Namespace, read_line=input) -> int:
     return 0
 
 
+# --- human calibration (step 3.2) ----------------------------------------------------------
+
+
+def _kit_dir(args: argparse.Namespace) -> Path:
+    from app.calibration.kit import KIT_DIR
+
+    return Path(args.folder) if getattr(args, "folder", None) else KIT_DIR
+
+
+def cmd_calibration_build(args: argparse.Namespace) -> int:
+    """Pick about 20 answers from all your sessions (practice tests too), fill up with synthetic ones, export."""
+    from app.calibration.kit import KitError, bank_texts, export, pick, save
+    from app.memory.memory import load_session
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        ids = [r["session_id"] for r in store.select("sessions", user_id, columns="session_id")]
+        sessions = [v for sid in ids if (v := load_session(store, user_id, sid))]
+        items = pick(sessions, bank_texts())
+        save(store, user_id, items, force=args.force)
+    except KitError as exc:
+        print(f"Not built: {exc}.")
+        return 2
+    except StoreError as exc:
+        print(f"Not built: {exc}.")
+        return 1
+    real = sum(1 for it in items if not it["synthetic"])
+    print(f"Calibration set saved: {len(items)} answers, {real} of yours from {len(sessions)} session(s) "
+          f"and {len(items) - real} written to fill the range. Which is which stays in Supabase only.")
+    for path in export(items, _kit_dir(args)):
+        print(f"  wrote {path}")
+    return 0
+
+
+def cmd_calibration_export(args: argparse.Namespace) -> int:
+    """Write the files again from the saved set, same ids and order."""
+    from app.calibration.kit import export, load
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        items = load(store, user_id)
+    except StoreError as exc:
+        print(f"Cannot read the set: {exc}.")
+        return 1
+    if not items:
+        print("There is no calibration set yet. Run:  uv run python -m app.cli calibration build")
+        return 2
+    for path in export(items, _kit_dir(args)):
+        print(f"  wrote {path}")
+    return 0
+
+
+def cmd_calibration_import(args: argparse.Namespace) -> int:
+    """Read filled score sheets back in. A sheet with any problem is not imported at all."""
+    from app.calibration.kit import KitError, import_sheet
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+    except StoreError as exc:
+        print(f"Cannot import: {exc}.")
+        return 1
+    code = 0
+    for f in args.files:
+        path = Path(f)
+        if not path.exists():
+            print(f"{f}: no such file.")
+            code = 2
+            continue
+        try:
+            done = import_sheet(store, user_id, path, judge=args.judge)
+        except KitError as exc:
+            print(str(exc))
+            code = 2
+            continue
+        except StoreError as exc:
+            print(f"{path.name}: not saved ({exc}).")
+            code = 1
+            continue
+        line = f"{path.name}: {done['judge']} scored {done['scored']} of {done['total']} answers"
+        print(line + (f"; not scored yet: {', '.join(done['blank'])}" if done["blank"] else ". All done."))
+    return code
+
+
+def cmd_calibration_status(args: argparse.Namespace) -> int:
+    from app.calibration.kit import status
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        st = status(store, user_id)
+    except StoreError as exc:
+        print(f"Cannot read: {exc}.")
+        return 1
+    if not st["answers"]:
+        print("There is no calibration set yet. Run:  uv run python -m app.cli calibration build")
+        return 0
+    print(f"Calibration set: {st['answers']} answers ({st['real']} yours, {st['answers'] - st['real']} written to "
+          "fill the range).")
+    if not st["judges"]:
+        print("  No scores imported yet.")
+    for judge, j in st["judges"].items():
+        print(f"  {judge}: {j['scored']} of {st['answers']} scored"
+              + (f", missing {', '.join(j['missing'])}" if j["missing"] else ""))
+    return 0
+
+
 # --- story bank -----------------------------------------------------------------------------
 
 
@@ -1013,6 +1124,21 @@ def main(argv: list[str] | None = None) -> int:
     ct = sub.add_parser("contest", help="Dispute a score with a reason (saved for the grader eval set)")
     ct.add_argument("session_id")
     ct.set_defaults(func=cmd_contest)
+
+    cal = sub.add_parser("calibration", help="Human calibration kit for the grader (step 3.2)")
+    cal_sub = cal.add_subparsers(dest="calibration_command", required=True)
+    cb = cal_sub.add_parser("build", help="Pick about 20 answers and write the files for judges")
+    cb.add_argument("--force", action="store_true", help="Rebuild even if judges have scored (deletes their scores)")
+    cb.add_argument("--folder", default=None, help="Where to write the files (default docs/calibration)")
+    cb.set_defaults(func=cmd_calibration_build)
+    ce = cal_sub.add_parser("export", help="Write the files again from the saved set")
+    ce.add_argument("--folder", default=None)
+    ce.set_defaults(func=cmd_calibration_export)
+    ci = cal_sub.add_parser("import", help="Read filled score sheets back in")
+    ci.add_argument("files", nargs="+")
+    ci.add_argument("--judge", default=None, help="Judge name, if the sheet has none")
+    ci.set_defaults(func=cmd_calibration_import)
+    cal_sub.add_parser("status", help="Who has scored what").set_defaults(func=cmd_calibration_status)
 
     mt = sub.add_parser("mark-test", help="Mark a past session as a practice test (left out of skills and memory)")
     mt.add_argument("session_id")
