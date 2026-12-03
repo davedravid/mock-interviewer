@@ -76,7 +76,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 | 1.3c The planner picks an exact number of questions (6 in 30 minutes), not a range | Done; 965 tests pass; live 30-minute plan had 6 questions on the first try | 195015f |
 | 1.4 Your own full 6-question round in the terminal, then fixes from it | Skipped (your call, 3 Dec) | 96ecb61 |
 | 2.1 Sessions in Supabase: 6 tables with RLS, saved after every answer, offline copy plus `sync`, `sessions`, `show`, `delete-my-data` | Done; 983 tests pass plus 1 live test (passed); real 10-minute round saved: 22 turns, 3 question records | 4819777 |
-| 2.1a Off-topic follow-ups steer back to the question; missed two-asks line kept as a known gap for Phase 3; CLAUDE.md rule on hosted database changes | Done; 983 tests pass, 1 known gap marked | this commit (fill in at the next step) |
+| 2.1a Off-topic follow-ups steer back to the question; missed two-asks line kept as a known gap for Phase 3; CLAUDE.md rule on hosted database changes | Done; 983 tests pass, 1 known gap marked | 8c611de |
+| 2.2 Story bank: pgvector stories table and `match_stories`, extractor with code checks, review, embed, search, dedupe, story suggestions after a session | Done; 1005 tests pass, live test passes; 14 drafts from your resume (4 flagged as copies), none approved yet | this commit (fill in at the next step) |
 
 **Current setup**
 
@@ -91,6 +92,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 
 - Lead-ins can restate the bank question instead of the cited fact. Seen on 3 Dec: "Razorpay lets small shop owners accept digital payments." before a question saying the same thing, while the cited fact was about a payment gateway. The lead-in check should also require the lead-in's main words to come from the fact and not repeat the question.
 - The two-asks check is a word pattern. It can miss a two-part question that does not use "and" plus a question word, and it can reject a fair line like "what would you cut and why". A rejected line only costs one retry.
+- Story drafts can add context the resume does not state, like "Streamly needed a new product offering to expand its enterprise client base". Code checks numbers and names, not inferred reasons; that is what review is for. Phase 3 could judge it.
+- When Groq's per-minute budget is used up, a planner retry falls through to Ollama llama3.2, whose stories broke most rules. A short wait for Groq may beat a weak fallback for long jobs like story building.
 - The two-asks check missed "a concrete example of how you would handle X and the trade-offs you would consider" (3 Dec live run). Kept as a known gap (`KNOWN_GAP_TWO_ASKS`, an expected-failure test) for the Phase 3 follow-up eval.
 - Triage often leaves "missing" empty for off_topic answers. Follow-ups were still on point, but Phase 3 eval data is thinner without it.
 
@@ -148,6 +151,14 @@ This file is the single source of truth for the plan. At the end of every step, 
 | After an off_topic answer, the follow-up is fixed text from code: "Let's come back to the question." plus the question word for word | A model follow-up once asked about the off-topic content itself (form-field metrics after an onboarding answer). No model means it cannot chase it |
 | Two-ask follow-ups the word check misses are saved as known-gap cases for the Phase 3 follow-up eval, not patched with more word rules | Each new pattern adds false alarms on fair lines; a judge in the eval can tell one ask from two by meaning |
 | Changes to the hosted Supabase database need your explicit approval for that specific change | On 3 Dec the CLI asked to confirm a migration and I passed `--yes` on the strength of the plan's go; that call is yours |
+| Stories are drafts until you approve them in `stories review`; only approved stories are searched or suggested. Claude never approves stories | Approving is your judgement about your own career; a draft search (`--drafts`) is labelled UNAPPROVED DRAFT on every line |
+| The extractor uses the planner role; code checks every story: cited items exist, sit under one dated job heading, and every number and name is in them or that heading. Gaps go into needs_detail | Same rule as the experience round, so stories cannot pick up facts from another job |
+| Title words may come from the story's own checked text; hyphenated words are checked part by part | The first real run dropped 6 of 10 stories for "Launch" in "Streamly Rooms Launch" and "AI-driven" |
+| A story is embedded from its title, situation, action, result, metrics and tags, with nomic's "search_document:" prefix; questions and answers use "search_query:" | The model was trained with these prefixes and matches better with them |
+| Search runs inside Postgres through `match_stories` (cosine similarity, HNSW index), with the caller's rights | The REST API cannot sort by vector distance; with logins RLS still applies to the function |
+| A new story more than 0.90 similar to any existing one gets `duplicate_of` and review offers merge | A second build of the same resume flagged all 4 earlier drafts as copies |
+| Suggestions: answer to story at 0.68 or more counts as "used"; a story fits a question at 0.62 or more; "clearly better" is 0.08 above the used story. Without a used story, suggestions only in behavioural, experience and screening rounds | Set from real scores: unrelated questions top out at 0.57, a retold story scores 0.79 against itself and at most 0.58 against others |
+| Stories need Supabase; `stories build` stops with a clear message if it is down | Unlike interviews, nothing is lost by trying again later |
 | The follow-up aims at the first missing rubric point only | Sending every missing point invited the model to ask about several at once |
 
 ## Tech stack
@@ -379,15 +390,19 @@ Then run one real 10-minute interview and confirm it appears in Supabase (show m
 ### Step 2.2 — Story bank with embeddings
 
 ```text
-Read CLAUDE.md first. Plan before building.
+Only Phase 2, step 2.2. Read CLAUDE.md and docs/PLAN.md first. Plan first, then build.
 
-Phase 2, step 2: the story bank.
-1. A story extractor that reads my resume and turns it into STAR stories (situation, action, result, metrics, tags). It must ONLY use facts in the resume; anything uncertain is marked "needs detail" instead of invented. I review and approve each story in the CLI before it is saved.
-2. Embeddings with Ollama (embedder role). If Ollama is not running, queue the embedding and continue. A new migration adds the pgvector extension and the stories table (user_id, title, situation, action, result, metrics, tags, embedding, embedding model name and dimension so we can re-embed if we change models), with RLS on like every other table.
-3. A search function: given a question, return the 3 most relevant stories with similarity scores.
-4. After each session, compare each answer's story with the bank: if a clearly better-matching story exists, note it for the debrief ("for this question, your payments launch story fits better"). Never interrupt the live interview with this.
-5. Deduplicate: a new story that is over 90% similar to an existing one is merged, not added.
-Tests: search returns relevant stories; extractor marks missing details instead of inventing. Commit and explain embeddings in plain language.
+Goal: a searchable story bank built from my resume, so the system can suggest my best story for a question.
+
+1. Migration: enable pgvector and add a stories table (user_id, story_id, title, job heading, situation, action, result, metrics, tags, source bullet ids like R5/R11, status: draft/approved, needs_detail list, embedding vector(768), embedding model name, created/updated at). RLS on, same policies as the other tables. Show me the migration before pushing; it needs my approval.
+2. Story extractor (planner role): turns resume bullets into STAR stories, grouping bullets from the same job when they're one story. It may only use facts from the cited bullets and their job heading. Anything a good story needs but the resume doesn't say (my exact role, the trade-off, the outcome) goes into needs_detail instead of being invented. Every number in a story must appear in its source bullets (same check as the experience round).
+3. Review in the CLI: show each draft story; I can approve, edit or skip it. Only approved stories are used anywhere.
+4. Embeddings with Ollama nomic-embed-text (embedder role, no fallback). If Ollama isn't running, save the story without an embedding and embed it later; a command re-embeds anything missing.
+5. Search: given a question, return my 3 most relevant approved stories with similarity scores. A CLI command to try it: stories search "<question>".
+6. After each interview, for each answered question, check whether a clearly better-matching approved story exists than the one I used, and save a suggestion like "For Q3, your Streamly Rooms story (R5) fits better." Show suggestions in the end-of-session summary only, never during the interview.
+7. Deduplicate: a new story more than 90% similar to an existing one is flagged for merge, not added.
+8. My stories live in Supabase like the rest; delete-my-data must remove them too.
+Tests with fakes: extractor never invents numbers; needs_detail is filled instead; only approved stories are searchable; dedupe; missing embeddings get filled later. Then build stories from my real resume, show me the drafts, and run one search. Update PLAN.md, commit and explain embeddings and vector search in plain language.
 ```
 
 ### Step 2.3 — Memory feeds the next session
@@ -397,7 +412,7 @@ Read CLAUDE.md first. Plan before building.
 
 Phase 2, step 3: use memory in planning.
 1. After each session, update the skills table from the transcript (for now a simple rule-based pass; the real grader comes in Phase 3).
-2. Before planning, load a SHORT memory summary for the planner: top 3 weak skills, stories already used with this company, and the last session's date and round type. Keep it under 300 words: explain why we don't load everything.
+2. Before planning, load a SHORT memory summary for the planner: top 3 weak skills, stories already used with this company (the "used story" match from step 2.2's suggestions gives this), and the last session's date and round type. Keep it under 300 words: explain why we don't load everything.
 3. The planner must include at least 2 questions targeting weak skills and must avoid repeating a question from the last 3 sessions.
 4. A CLI command to show what the system remembers about me. ("delete-my-data" already exists from step 2.1; extend it to cover the stories and skills tables.)
 Commit and explain what goes into the planner's context and why.
@@ -604,7 +619,7 @@ Phase 6, step 2: multiple users.
 2. Per-user daily limits (e.g. 3 sessions a day) so one person can't use up the shared free model quota, with a clear message when reached.
 3. Resume and recordings are private to their owner; "delete my data" removes everything including stored audio.
 4. A short privacy note in the app: what's stored, where, and how to delete it.
-5. Resume text in traces: the planner sends the resume to the model for the experience and screening rounds, so it shows up in LangSmith traces today. Before anyone else uses the app, hide resume text in traces (mask the inputs of those calls) or turn tracing off for them, and add a test that a planner trace holds no resume text.
+5. Resume text in traces: the planner sends the resume to the model for the experience and screening rounds and for story building (`stories build`), so it shows up in LangSmith traces today. Before anyone else uses the app, hide resume text in traces (mask the inputs of those calls) or turn tracing off for them, and add a test that a planner trace holds no resume text.
 6. Claim my data: rows made before logins carry LOCAL_USER_ID, so the RLS policies (user_id = auth.uid()) would hide them from my new login. Add a one-time "claim my data" step that moves every row from LOCAL_USER_ID to the new login's user id, then add the foreign key from users.user_id to auth.users.
 Tests for cross-user access. Commit and explain.
 ```

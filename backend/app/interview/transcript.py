@@ -36,6 +36,7 @@ def transcript_document(values: dict[str, Any], synced: bool = False) -> dict[st
         "questions": values.get("questions", []),
         "summary": values.get("summary") or counts(values),
         "notes": values.get("notes", []),
+        "story_suggestions": values.get("story_suggestions", []),
         "transcript": values.get("transcript", []),
     }
 
@@ -63,4 +64,8 @@ def format_summary(values: dict[str, Any], path: Path | None) -> str:
     ]
     if path:
         lines.append(f"  Transcript saved to {path}")
+    suggestions = values.get("story_suggestions") or []
+    if suggestions:
+        lines.append("  Story suggestions:")
+        lines += [f"    - {s['text']}" for s in suggestions]
     return "\n".join(lines)

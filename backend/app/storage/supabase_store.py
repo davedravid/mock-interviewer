@@ -27,7 +27,10 @@ KEYS = {
     "turns": ("session_id", "turn_id"),
     "question_records": ("session_id", "question_id"),
     "skills": ("user_id", "skill"),
+    "stories": ("story_id",),
 }
+# Database functions the backend may call. Each one takes the user id.
+RPCS = {"match_stories": "match_user_id"}
 TABLES = tuple(KEYS)
 
 
@@ -45,6 +48,12 @@ class Store(Protocol):
 
     def delete_user(self, user_id: str) -> None: ...
 
+    def update(self, table: str, user_id: str, eq: dict[str, str], values: dict[str, Any]) -> None: ...
+
+    def delete(self, table: str, user_id: str, eq: dict[str, str]) -> None: ...
+
+    def rpc(self, name: str, user_id: str, args: dict[str, Any]) -> list[dict[str, Any]]: ...
+
 
 class SupabaseStore:
     def __init__(self, url: str | None = None, key: str | None = None, *, client: httpx.Client | None = None):
@@ -60,7 +69,7 @@ class SupabaseStore:
         return f"SupabaseStore({self._base})"
 
     def _send(self, method: str, table: str, *, params=None, json=None, prefer: str | None = None) -> httpx.Response:
-        if table not in KEYS:
+        if table not in KEYS and not (table.startswith("rpc/") and table[4:] in RPCS):
             raise StoreError(f"unknown table {table}")
         headers = dict(self._headers)
         if prefer:
@@ -86,8 +95,8 @@ class SupabaseStore:
         self._send("POST", table, params={"on_conflict": ",".join(KEYS[table])}, json=rows,
                    prefer="resolution=merge-duplicates,return=minimal")
 
-    def select(self, table, user_id, *, eq=None, order=None, limit=None):
-        params = {"select": "*", "user_id": f"eq.{user_id}"}
+    def select(self, table, user_id, *, eq=None, order=None, limit=None, columns="*"):
+        params = {"select": columns, "user_id": f"eq.{user_id}"}
         params.update({k: f"eq.{v}" for k, v in (eq or {}).items()})
         if order:
             params["order"] = order
@@ -104,6 +113,22 @@ class SupabaseStore:
         # Every other table points at users with "on delete cascade",
         # so this one delete removes all of the user's rows.
         self._send("DELETE", "users", params={"user_id": f"eq.{user_id}"}, prefer="return=minimal")
+
+
+    def update(self, table, user_id, eq, values):
+        params = {"user_id": f"eq.{user_id}", **{k: f"eq.{v}" for k, v in eq.items()}}
+        self._send("PATCH", table, params=params, json=values, prefer="return=minimal")
+
+    def delete(self, table, user_id, eq):
+        if not eq:
+            raise StoreError("delete needs a filter besides the user id; use delete_user for everything")
+        params = {"user_id": f"eq.{user_id}", **{k: f"eq.{v}" for k, v in eq.items()}}
+        self._send("DELETE", table, params=params, prefer="return=minimal")
+
+    def rpc(self, name, user_id, args):
+        if name not in RPCS:
+            raise StoreError(f"unknown function {name}")
+        return self._send("POST", f"rpc/{name}", json={**args, RPCS[name]: user_id}).json()
 
 
 def local_user_id() -> str:

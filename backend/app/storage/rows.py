@@ -68,6 +68,7 @@ def session_row(user_id: str, values: dict[str, Any], resume_id: str | None) -> 
         "summary": values.get("summary") or counts(values),
         "started_at": turns[0]["timestamp"] if turns else setup.get("created_at"),
         "ended_at": turns[-1]["timestamp"] if turns and status in FINISHED else None,
+        "story_suggestions": values.get("story_suggestions") or [],
     }
 
 

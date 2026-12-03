@@ -14,6 +14,9 @@
     uv run python -m app.cli show <session id>
     uv run python -m app.cli sync
     uv run python -m app.cli delete-my-data
+    uv run python -m app.cli stories build --resume C:\\path\\cv.pdf
+    uv run python -m app.cli stories review
+    uv run python -m app.cli stories search "Tell me about a launch you led"
 
 research prints the company brief. plan prints the brief status and the
 round plan. interview prints the plan, runs the whole round in the
@@ -242,10 +245,16 @@ class _Conversation:
                 print(f"\n{where}. Continue later with:  uv run python -m app.cli interview --continue {session_id}")
                 return 0
             payload = pending_interrupt(self.graph.invoke(Command(resume=answer), self.config))
-        values = self.graph.get_state(self.config).values
+        values = dict(self.graph.get_state(self.config).values)
         path, synced = self.saver.save(values, final=True)
+        suggestions, why_not = _story_suggestions(values) if synced else ([], "the session is not in Supabase yet")
+        if suggestions:
+            values["story_suggestions"] = suggestions
+            path, synced = self.saver.save(values, final=True)
         print()
         print(format_summary(values, path))
+        if why_not:
+            print(f"  Story suggestions: none ({why_not})")
         print("  Supabase: saved" if synced else "  Supabase: not saved yet. Run:  uv run python -m app.cli sync")
         return 0
 
@@ -431,6 +440,163 @@ def cmd_delete_my_data(args: argparse.Namespace, read_line=input) -> int:
     return 0
 
 
+# --- story bank -----------------------------------------------------------------------------
+
+
+def _story_suggestions(values: dict) -> tuple[list[dict], str | None]:
+    """Suggestions after the interview only. Returns (suggestions, why there are none, if it failed)."""
+    from app.stories.bank import StoryBank
+    from app.stories.embed import EmbedError
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        bank = StoryBank(store, user_id)
+        if not bank.stories("approved"):
+            return [], None
+        return bank.suggestions(values), None
+    except (StoreError, EmbedError) as exc:
+        return [], str(exc)
+
+
+def _bank():
+    from app.stories.bank import StoryBank
+
+    store, user_id = _store_and_user()
+    return StoryBank(store, user_id)
+
+
+def _print_story(s: dict, n: int | None = None) -> None:
+    head = f"{n}. " if n is not None else ""
+    flag = "  [looks like a copy of another story: merge or skip]" if s.get("duplicate_of") else ""
+    print(f"\n{head}{s['title']}  ({s['status']}, from {', '.join(s['source_bullets'])}){flag}")
+    print(f"   Job: {s.get('job_heading') or '-'}")
+    for field in ("situation", "action", "result"):
+        print(f"   {field.capitalize()}: {s.get(field) or '-'}")
+    if s.get("metrics"):
+        print(f"   Metrics: {'; '.join(s['metrics'])}")
+    if s.get("tags"):
+        print(f"   Tags: {', '.join(s['tags'])}")
+    if s.get("needs_detail"):
+        print(f"   Needs detail: {'; '.join(s['needs_detail'])}")
+    if not s.get("embedding_model"):
+        print("   (no embedding yet: run stories embed)")
+
+
+def cmd_stories_build(args: argparse.Namespace) -> int:
+    from app.session.setup import load_resume
+    from app.storage.rows import resume_row
+    from app.stories.extract import extract_stories
+
+    resume = load_resume(args.resume)
+    if not resume.text:
+        print(f"No resume text: {resume.warning or 'pass --resume'}")
+        return 2
+    bank = _bank()
+    bank.store.upsert("users", [{"user_id": bank.user_id}])
+    row = resume_row(bank.user_id, {"resume_text": resume.text, "resume_source": resume.source})
+    bank.store.upsert("resumes", [row])
+    print("Writing draft stories from your resume...")
+    drafts, notes = extract_stories(resume.text)
+    for note in notes:
+        print(f"  Note: {note}")
+    if not drafts:
+        print("No stories were drafted.")
+        return 1
+    counts = bank.save_drafts(drafts, row["resume_id"])
+    print(f"Saved {counts['saved']} draft(s): {counts['flagged']} flagged as copies of existing stories, "
+          f"{counts['not_embedded']} without an embedding (Ollama was not reachable; run stories embed).")
+    for n, s in enumerate(bank.stories("draft"), 1):
+        _print_story(s, n)
+    print("\nNothing is used until you approve it:  uv run python -m app.cli stories review")
+    return 0
+
+
+REVIEW_HELP = "a = approve, e = edit a field, s = skip for now, d = delete, m = merge into the story it copies, q = quit"
+
+
+def cmd_stories_review(args: argparse.Namespace, read_line=input) -> int:
+    bank = _bank()
+    drafts = bank.stories("draft")
+    if not drafts:
+        print("No draft stories to review.")
+        return 0
+    print(f"{len(drafts)} draft stories. {REVIEW_HELP}")
+    for n, s in enumerate(drafts, 1):
+        while True:
+            _print_story(s, n)
+            choice = read_line("   Your choice [a/e/s/d/m/q]: ").strip().lower()[:1]
+            if choice == "a":
+                bank.approve(s["story_id"])
+                print("   Approved.")
+            elif choice == "e":
+                field = read_line("   Field (title, situation, action, result, metrics, tags): ").strip().lower()
+                text = read_line("   New text (for metrics or tags, separate with ;): ")
+                try:
+                    bank.edit(s["story_id"], field, text)
+                except ValueError as exc:
+                    print(f"   {exc}")
+                s = bank.get(s["story_id"]) or s
+                continue  # show it again, then choose
+            elif choice == "d":
+                bank.delete(s["story_id"])
+                print("   Deleted.")
+            elif choice == "m":
+                try:
+                    bank.merge(s["story_id"])
+                    print("   Merged into the existing story.")
+                except ValueError as exc:
+                    print(f"   {exc}")
+                    continue
+            elif choice == "q":
+                print("Stopped. The rest stay drafts.")
+                return 0
+            elif choice != "s":
+                print(f"   {REVIEW_HELP}")
+                continue
+            break
+    return 0
+
+
+def cmd_stories_list(args: argparse.Namespace) -> int:
+    bank = _bank()
+    stories = bank.stories(None if args.all else "approved")
+    print(f"{len(stories)} {'stories' if args.all else 'approved stories'}:")
+    for n, s in enumerate(stories, 1):
+        _print_story(s, n)
+    return 0
+
+
+def cmd_stories_search(args: argparse.Namespace) -> int:
+    from app.stories.embed import EmbedError
+
+    bank = _bank()
+    try:
+        results = bank.search(args.question, k=args.k, approved_only=not args.drafts)
+    except EmbedError as exc:
+        print(f"Cannot search: {exc}")
+        return 1
+    if args.drafts:
+        print("UNAPPROVED DRAFTS: these stories are not reviewed yet and are never used in interviews.")
+    label = "draft" if args.drafts else "approved"
+    print(f"Top {len(results)} {label} stories for: {args.question}")
+    for n, m in enumerate(results, 1):
+        tag = "  [UNAPPROVED DRAFT]" if m["status"] != "approved" else ""
+        print(f"  {n}. {m['similarity']:.3f}  {m['title']} ({', '.join(m['source_bullets'])}){tag}")
+    if not results:
+        print("  (none: approve stories in stories review first)" if not args.drafts else "  (none)")
+    left = bank.not_embedded(None if args.drafts else "approved")
+    if left:
+        print(f"  {left} story(ies) have no embedding yet and were not searched. Run: stories embed")
+    return 0
+
+
+def cmd_stories_embed(args: argparse.Namespace) -> int:
+    done, left = _bank().embed_missing()
+    print(f"Embedded {done} story(ies)." + (f" {left} still waiting: is Ollama running?" if left else ""))
+    return 0 if not left else 1
+
+
 def _add_setup_args(p: argparse.ArgumentParser, required: bool = True) -> None:
     p.add_argument("--name", required=required, help="Candidate name")
     p.add_argument("--company", required=required)
@@ -489,6 +655,23 @@ def main(argv: list[str] | None = None) -> int:
 
     sy = sub.add_parser("sync", help="Upload sessions that were saved while Supabase was unreachable")
     sy.set_defaults(func=cmd_sync)
+
+    st = sub.add_parser("stories", help="Your story bank: build from the resume, review, search")
+    st_sub = st.add_subparsers(dest="stories_command", required=True)
+    b = st_sub.add_parser("build", help="Draft stories from your resume (they wait for your review)")
+    b.add_argument("--resume", required=True, help="Path to a .pdf, .txt or .md resume")
+    b.set_defaults(func=cmd_stories_build)
+    st_sub.add_parser("review", help="Approve, edit, skip, delete or merge draft stories").set_defaults(
+        func=cmd_stories_review)
+    li = st_sub.add_parser("list", help="Show your approved stories")
+    li.add_argument("--all", action="store_true", help="Drafts too")
+    li.set_defaults(func=cmd_stories_list)
+    se = st_sub.add_parser("search", help="Your closest approved stories for a question")
+    se.add_argument("question")
+    se.add_argument("--k", type=int, default=3)
+    se.add_argument("--drafts", action="store_true", help="Search unapproved drafts too (clearly labelled)")
+    se.set_defaults(func=cmd_stories_search)
+    st_sub.add_parser("embed", help="Embed stories saved while Ollama was down").set_defaults(func=cmd_stories_embed)
 
     d = sub.add_parser("delete-my-data", help="Delete everything stored for you, in Supabase and on this computer")
     d.set_defaults(func=cmd_delete_my_data)

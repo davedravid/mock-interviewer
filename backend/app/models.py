@@ -565,6 +565,11 @@ def get_chat(role: str, json_mode: bool = False) -> RoleChat:
     return RoleChat(role, CHAT_ROLES[role], json_mode=json_mode)
 
 
+def embedder_label() -> str:
+    """Which model made an embedding, stored next to it so vectors from different models are never mixed."""
+    return EMBEDDER.label()
+
+
 def get_embedder() -> Embeddings:
     from langchain_ollama import OllamaEmbeddings
 
