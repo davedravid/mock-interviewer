@@ -77,7 +77,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 | 1.4 Your own full 6-question round in the terminal, then fixes from it | Skipped (your call, 3 Dec) | 96ecb61 |
 | 2.1 Sessions in Supabase: 6 tables with RLS, saved after every answer, offline copy plus `sync`, `sessions`, `show`, `delete-my-data` | Done; 983 tests pass plus 1 live test (passed); real 10-minute round saved: 22 turns, 3 question records | 4819777 |
 | 2.1a Off-topic follow-ups steer back to the question; missed two-asks line kept as a known gap for Phase 3; CLAUDE.md rule on hosted database changes | Done; 983 tests pass, 1 known gap marked | 8c611de |
-| 2.2 Story bank: pgvector stories table and `match_stories`, extractor with code checks, review, embed, search, dedupe, story suggestions after a session | Done; 1005 tests pass, live test passes; 14 drafts from your resume (4 flagged as copies), none approved yet | this commit (fill in at the next step) |
+| 2.2 Story bank: pgvector stories table and `match_stories`, extractor with code checks, review, embed, search, dedupe, story suggestions after a session | Done; 1005 tests pass, live test passes; 14 drafts from your resume (4 flagged as copies), none approved yet | 9f86f83 |
+| 2.2a You approved 14 stories; the 4 flagged copies (similarity 0.92 to 0.98, no extra bullets) were deleted with your approval, leaving 10. Review now asks before approving a flagged copy | Done; 1008 tests pass | this commit (fill in at the next step) |
 
 **Current setup**
 
@@ -158,6 +159,7 @@ This file is the single source of truth for the plan. At the end of every step, 
 | Search runs inside Postgres through `match_stories` (cosine similarity, HNSW index), with the caller's rights | The REST API cannot sort by vector distance; with logins RLS still applies to the function |
 | A new story more than 0.90 similar to any existing one gets `duplicate_of` and review offers merge | A second build of the same resume flagged all 4 earlier drafts as copies |
 | Suggestions: answer to story at 0.68 or more counts as "used"; a story fits a question at 0.62 or more; "clearly better" is 0.08 above the used story. Without a used story, suggestions only in behavioural, experience and screening rounds | Set from real scores: unrelated questions top out at 0.57, a retold story scores 0.79 against itself and at most 0.58 against others |
+| Approving a flagged copy in review asks "This looks like a copy of X. Approve anyway?" and offers merge | Approving cleared the flag, so 4 copies went live on 3 Dec and could fill two of the three search slots with one story |
 | Stories need Supabase; `stories build` stops with a clear message if it is down | Unlike interviews, nothing is lost by trying again later |
 | The follow-up aims at the first missing rubric point only | Sending every missing point invited the model to ask about several at once |
 

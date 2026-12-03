@@ -343,3 +343,37 @@ def test_an_invented_name_in_a_title_is_still_caught():
     s = story("Zoom Partnership Launch", ["R1"], action="Launched Streamly Rooms video meetings.")
     stories, _, chat = extract([s], [MEET])
     assert "name not in its cited items (Partnership, Zoom)" in chat.calls[1][-1].content
+
+
+def test_approving_a_flagged_copy_asks_first_and_points_to_merge(cli_bank, capsys):
+    cli_bank.save_drafts(drafts(MEET))
+    cli_bank.approve(cli_bank.stories()[0]["story_id"])
+    cli_bank.save_drafts(drafts(MEET))  # the copy, flagged
+    prompts, answers = [], iter(["a", "n", "m"])
+
+    def read_line(prompt=""):
+        prompts.append(prompt)
+        return next(answers)
+
+    cli.cmd_stories_review(None, read_line=read_line)
+    assert any("This looks like a copy of Streamly Rooms launch. Approve anyway?" in p for p in prompts)
+    assert "Choose m to merge" in capsys.readouterr().out
+    assert len(cli_bank.stories()) == 1  # merged, not approved as a second story
+
+
+def test_approving_a_flagged_copy_with_y_approves_it(cli_bank):
+    cli_bank.save_drafts(drafts(MEET))
+    cli_bank.approve(cli_bank.stories()[0]["story_id"])
+    cli_bank.save_drafts(drafts(MEET))
+    answers = iter(["a", "y"])
+    cli.cmd_stories_review(None, read_line=lambda prompt="": next(answers))
+    assert [s["status"] for s in cli_bank.stories()] == ["approved", "approved"]
+
+
+def test_answering_m_at_the_copy_prompt_merges(cli_bank):
+    cli_bank.save_drafts(drafts(MEET))
+    cli_bank.approve(cli_bank.stories()[0]["story_id"])
+    cli_bank.save_drafts(drafts(MEET))
+    answers = iter(["a", "m"])
+    cli.cmd_stories_review(None, read_line=lambda prompt="": next(answers))
+    assert len(cli_bank.stories()) == 1

@@ -527,6 +527,17 @@ def cmd_stories_review(args: argparse.Namespace, read_line=input) -> int:
             _print_story(s, n)
             choice = read_line("   Your choice [a/e/s/d/m/q]: ").strip().lower()[:1]
             if choice == "a":
+                original = bank.get(s["duplicate_of"]) if s.get("duplicate_of") else None
+                if original is not None:
+                    sure = read_line(f"   This looks like a copy of {original['title']}. Approve anyway? "
+                                     "(y/n; m merges it instead) ").strip().lower()[:1]
+                    if sure == "m":
+                        bank.merge(s["story_id"])
+                        print("   Merged into the existing story.")
+                        break
+                    if sure != "y":
+                        print("   Not approved. Choose m to merge it into the original, or d to delete it.")
+                        continue
                 bank.approve(s["story_id"])
                 print("   Approved.")
             elif choice == "e":
