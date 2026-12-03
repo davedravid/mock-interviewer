@@ -73,8 +73,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 | 1.3a A pasted multi-paragraph answer stays one answer (it was split at each line, so the blank lines became empty answers) | Done; 946 tests pass | b475016 |
 | 1.3b Fixes from your live run: a lead-in only when its fact shares the question's topic; a follow-up asks exactly one thing | Done; 964 tests pass; live plan kept 1 related lead-in out of 5 questions | 4ca90fd |
 | Close Phase 1, move to Phase 2 | Done; 3 of 5 "Done when" items met, 1 partly, 1 open (see step 1.3) | 4ca90fd |
-| 1.3c The planner picks an exact number of questions (6 in 30 minutes), not a range | Done; 965 tests pass; live 30-minute plan had 6 questions on the first try | this commit (fill in at the next step) |
-| 1.4 Your own full 6-question round in the terminal, then fixes from it | Open, carried into Phase 2 | — |
+| 1.3c The planner picks an exact number of questions (6 in 30 minutes), not a range | Done; 965 tests pass; live 30-minute plan had 6 questions on the first try | 195015f |
+| 1.4 Your own full 6-question round in the terminal, then fixes from it | Skipped (your call, 3 Dec) | this commit (fill in at the next step) |
 
 **Current setup**
 
@@ -130,6 +130,7 @@ This file is the single source of truth for the plan. At the end of every step, 
 | A lead-in needs the planner's "relevance" note and must share a real topic word with the question or its rubric; otherwise it is dropped with a note | On 3 Dec "Razorpay is an Indian fintech company" came before a marketplace search question. The model alone marks almost anything relevant, so code backs it up. Dropping a fine lead-in only costs context |
 | A follow-up asks exactly one thing: more than one "?" or "and how / and explain..." gets one retry, then a single-ask fallback | Two asks at once ("a first improvement and how you would evaluate it") let the candidate answer the easy half |
 | The planner must pick exactly `default_count` questions (6 at 30 minutes, 3 at 15); any other count gets one retry, then the bank fallback | Given "5 to 7", Qwen picked 5 every time |
+| Phase 1 closed without a finished 6-question round or a real terminal kill | Your call on 3 Dec: each part was already seen working live or in tests |
 | The follow-up aims at the first missing rubric point only | Sending every missing point invited the model to ask about several at once |
 
 ## Tech stack
@@ -322,10 +323,10 @@ Tests with scripted answers for every triage category, follow-up limit, time bud
 
 **Done when**
 
-- [ ] You complete a full 6-question round in the terminal. **Open (3 Dec):** no round has been finished yet. 30-minute plans now have 6 questions (step 1.3c). Carried into Phase 2 as step 1.4.
+- [ ] You complete a full 6-question round in the terminal. **Skipped (your call, 3 Dec).** 30-minute plans now have 6 questions (step 1.3c), and every part of a round was seen working in partial live runs.
 - [x] A vague answer gets a pointed follow-up; a good one moves on. Seen in sessions 05b46b35 and 0033dc8e.
 - [x] Asking "can you clarify what you mean by X?" gets an answer, not a hint. "India only, or global?" got scope advice and no hint.
-- [ ] Killing the terminal mid-session and restarting resumes at the same question. **Partly (3 Dec):** a simulated crash test and `/quit` plus `--continue` both resume at the same question; a real kill of the terminal is still to try.
+- [ ] Killing the terminal mid-session and restarting resumes at the same question. **Skipped (your call, 3 Dec).** A simulated crash test and `/quit` plus `--continue` both resume at the same question; a real kill of the terminal was not tried.
 - [x] The whole session shows as one thread in LangSmith (grouped by session id), node by node. Checked through the API for session 0033dc8e: 10 runs share its thread id, each with its nodes (wait_for_answer, triage, follow_up) as steps.
 
 **Ask me after**
