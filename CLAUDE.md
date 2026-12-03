@@ -24,7 +24,7 @@ The full plan is in docs/PLAN.md, the single source of truth. Read it for contex
 - Explain every change in plain language: what it is, why it is there, what it does.
 - Secrets live only in `.env`. Never in code, commits, logs, chat or any other file. `.env.example` lists the key names with empty values.
 - Never ask for API keys in chat. The owner pastes keys into `.env` by hand.
-- Model names live only in `backend/app/models.py`. Everything else asks for a role (interviewer, planner, grader, second_grader, embedder), never a model.
+- Model names live only in `backend/app/models.py`. Everything else asks for a role (interviewer, planner, triage, grader, second_grader, embedder), never a model.
 - The embedder has no fallback. Vectors from different embedding models cannot be mixed, so changing it is a deliberate migration.
 - Do not build ahead of the current phase.
 - `docs/PLAN.md` is the single source of truth for the plan. At the end of every step, in the same commit as the step: update its progress table (step, status, commit), add any new decision with its reason to the decisions log, and adjust later steps if something we learned changes them.

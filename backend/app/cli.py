@@ -6,8 +6,14 @@
     uv run python -m app.cli plan --name "Priya" --company "Razorpay" \
         --role "Product Manager" --round product_sense --seniority PM --minutes 30
 
+    uv run python -m app.cli interview --name "Priya" --company "Razorpay" \
+        --role "Product Manager" --round product_sense --seniority PM --minutes 30
+
+    uv run python -m app.cli interview --continue <session id>
+
 research prints the company brief. plan prints the brief status and the
-round plan, the same plan the interview (step 1.3) will show before it starts.
+round plan. interview prints the plan, runs the whole round in the
+terminal and saves the transcript as JSON at the end.
 """
 
 from __future__ import annotations
@@ -15,10 +21,11 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from pathlib import Path
 
 from pydantic import ValidationError
 
-from app.planning.planner import ResumeRequiredError, format_plan, plan_round
+from app.planning.planner import ResumeRequiredError, RoundPlan, format_plan, plan_round
 from app.research.brief import CompanyBrief, build_brief, format_brief
 from app.session.setup import RoundType, SessionSetup
 from app.settings import load_settings
@@ -84,21 +91,25 @@ def cmd_research(args: argparse.Namespace) -> int:
     return 0
 
 
+def _brief_for(setup: SessionSetup, args: argparse.Namespace) -> CompanyBrief | None:
+    if setup.round_type in (RoundType.EXPERIENCE, RoundType.SCREENING):
+        # These rounds are built from the resume and fixed openers. No company
+        # facts go into them, so no searches are spent.
+        print("Research skipped: this round does not use company facts.")
+        return None
+    brief = _research(setup, args)
+    trusted = sum(1 for f in brief.facts if f.source_label != "unverified")
+    print(f"  Brief facts: {trusted} usable in questions, {len(brief.facts) - trusted} background only")
+    return brief
+
+
 def cmd_plan(args: argparse.Namespace) -> int:
     setup = _setup_from(args)
     if setup is None:
         return 2
     _print_setup(setup)
     print()
-    if setup.round_type in (RoundType.EXPERIENCE, RoundType.SCREENING):
-        # These rounds are built from the resume and fixed openers. No company
-        # facts go into them, so no searches are spent.
-        brief = None
-        print("Research skipped: this round does not use company facts.")
-    else:
-        brief = _research(setup, args)
-        trusted = sum(1 for f in brief.facts if f.source_label != "unverified")
-        print(f"  Brief facts: {trusted} usable in questions, {len(brief.facts) - trusted} background only")
+    brief = _brief_for(setup, args)
     print()
     print("Planning the round...")
     try:
@@ -111,13 +122,110 @@ def cmd_plan(args: argparse.Namespace) -> int:
     return 0
 
 
-def _add_setup_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--name", required=True, help="Candidate name")
-    p.add_argument("--company", required=True)
-    p.add_argument("--role", required=True, help="Target role, like 'Product Manager'")
-    p.add_argument("--round", required=True,
+SESSIONS_DB = Path(__file__).resolve().parents[1] / ".cache" / "sessions.sqlite"  # gitignored
+SETUP_FIELDS = ("name", "company", "role", "round", "seniority")
+
+
+class _Conversation:
+    """Prints the session as it happens and feeds answers back into the graph."""
+
+    def __init__(self, graph, config: dict, show_triage: bool):
+        self.graph, self.config, self.show_triage = graph, config, show_triage
+        self.printed = 0
+        self.notes_printed = 0
+        self.plan_printed = False
+
+    def show(self, values: dict) -> None:
+        for note in values.get("notes", [])[self.notes_printed:]:
+            print(f"\n{note}")
+        self.notes_printed = len(values.get("notes", []))
+        if values.get("plan") and not self.plan_printed:
+            print()
+            print(format_plan(RoundPlan.model_validate(values["plan"])))
+            print("\n" + "-" * 60 + "\nType your answers. /quit saves and stops; continue later with --continue.")
+            self.plan_printed = True
+        for turn in values.get("transcript", [])[self.printed:]:
+            if turn["speaker"] == "interviewer":
+                print(f"\nInterviewer: {turn['text']}")
+            elif self.show_triage and turn.get("triage"):
+                t = turn["triage"]
+                missing = f" Missing: {'; '.join(t['missing'])}." if t.get("missing") else ""
+                print(f"  [triage] {t['label']} ({t['by']}): {t['reason']}{missing}")
+        self.printed = len(values.get("transcript", []))
+
+    def run(self, payload: dict | None) -> int:
+        from langgraph.types import Command
+
+        from app.interview.graph import pending_interrupt
+        from app.interview.transcript import format_summary, save_transcript
+
+        session_id = self.config["configurable"]["thread_id"]
+        while True:
+            self.show(self.graph.get_state(self.config).values)
+            if payload is None:
+                break
+            if payload.get("type") == "confirm_company":
+                print(f"\n{payload['prompt']}")
+            try:
+                answer = input("\nYou: " if payload.get("type") != "confirm_company" else "> ")
+            except (EOFError, KeyboardInterrupt):
+                answer = "/quit"
+            if answer.strip().lower() in ("/quit", "/exit"):
+                print(f"\nSaved. Continue later with:  uv run python -m app.cli interview --continue {session_id}")
+                return 0
+            payload = pending_interrupt(self.graph.invoke(Command(resume=answer), self.config))
+        values = self.graph.get_state(self.config).values
+        path = save_transcript(values)
+        print()
+        print(format_summary(values, path))
+        return 0
+
+
+def cmd_interview(args: argparse.Namespace) -> int:
+    from app.interview.graph import Deps, build_graph, initial_state, pending_interrupt, run_config, sqlite_checkpointer
+
+    graph = build_graph(Deps(), sqlite_checkpointer(SESSIONS_DB))
+
+    if args.continue_session:
+        config = run_config(args.continue_session)
+        snap = graph.get_state(config)
+        if not snap.values:
+            print(f"No saved session with id {args.continue_session}.")
+            return 2
+        convo = _Conversation(graph, config, args.show_triage)
+        waiting = [i.value for task in snap.tasks for i in task.interrupts]
+        if not waiting:
+            print("That session has already finished.")
+            return 0
+        print(f"Continuing session {args.continue_session}. Last few turns:")
+        convo.plan_printed = True
+        convo.notes_printed = len(snap.values.get("notes", []))
+        convo.printed = max(0, len(snap.values.get("transcript", [])) - 3)
+        return convo.run(waiting[0])
+
+    missing = [f"--{f}" for f in SETUP_FIELDS if not getattr(args, f)]
+    if missing:
+        print(f"Missing {', '.join(missing)}. Pass them, or --continue <session id> to pick up a saved session.")
+        return 2
+    setup = _setup_from(args)
+    if setup is None:
+        return 2
+    _print_setup(setup)
+    print()
+    brief = _brief_for(setup, args)
+    print("\nPlanning the round...")
+    config = run_config(setup.session_id)
+    convo = _Conversation(graph, config, args.show_triage)
+    return convo.run(pending_interrupt(graph.invoke(initial_state(setup, brief), config)))
+
+
+def _add_setup_args(p: argparse.ArgumentParser, required: bool = True) -> None:
+    p.add_argument("--name", required=required, help="Candidate name")
+    p.add_argument("--company", required=required)
+    p.add_argument("--role", required=required, help="Target role, like 'Product Manager'")
+    p.add_argument("--round", required=required,
                    help=", ".join(t.value for t in RoundType) + " (experience needs --resume)")
-    p.add_argument("--seniority", required=True, help="Like 'PM' or 'Lead PM'")
+    p.add_argument("--seniority", required=required, help="Like 'PM' or 'Lead PM'")
     p.add_argument("--resume", default=None, help="Resume text, or a path to a .pdf, .txt or .md file")
     p.add_argument("--minutes", type=int, default=30, help="Interview length (default 30)")
     p.add_argument("--refresh", action="store_true", help="Ignore the cache and search again")
@@ -150,6 +258,14 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("plan", help="Set up a session, research the company and print the round plan")
     _add_setup_args(p)
     p.set_defaults(func=cmd_plan)
+
+    i = sub.add_parser("interview", help="Run a full interview in the terminal")
+    _add_setup_args(i, required=False)
+    i.add_argument("--continue", dest="continue_session", default=None, metavar="SESSION_ID",
+                   help="Pick up a saved session where it stopped (no other arguments needed)")
+    i.add_argument("--show-triage", action="store_true",
+                   help="After each answer, show how triage labelled it and why")
+    i.set_defaults(func=cmd_interview)
 
     args = parser.parse_args(argv)
     return args.func(args)

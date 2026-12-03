@@ -92,6 +92,15 @@ CHAT_ROLES: dict[str, list[Choice]] = {
         Choice("openrouter", OPENROUTER_GENERAL),
         Choice("ollama", OLLAMA_CHAT),
     ],
+    # Sorts each answer during the interview. Must be fast with no hidden
+    # thinking, and on a different Groq model than the interviewer so the two
+    # do not share one per-minute token budget.
+    "triage": [
+        Choice("groq", GROQ_FAST),
+        Choice("gemini", GEMINI_FLASH),
+        Choice("openrouter", OPENROUTER_GENERAL),
+        Choice("ollama", OLLAMA_CHAT),
+    ],
     "grader": [
         Choice("gemini", GEMINI_FLASH),
         Choice("openrouter", OPENROUTER_NEMOTRON),

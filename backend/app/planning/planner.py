@@ -812,12 +812,20 @@ def plan_round(setup: SessionSetup, brief: CompanyBrief | None, *, chat_factory=
     return _plan_bank_round(setup, bank, role, brief, chat_factory)
 
 
-def planner_node(state: dict[str, Any]) -> dict[str, Any]:
+def planner_node(state: dict[str, Any], *, chat_factory=None, bank: QuestionBank | None = None) -> dict[str, Any]:
     """LangGraph node: reads setup and brief from the state, adds the plan.
 
-    The graph itself is built in step 1.3.
+    The interview graph keeps its state as plain JSON, so setup and brief
+    may arrive as dicts. The plan goes back as a dict for the same reason.
     """
-    return {"plan": plan_round(state["setup"], state.get("brief"))}
+    setup = state["setup"]
+    if isinstance(setup, dict):
+        setup = SessionSetup.model_validate(setup)
+    brief = state.get("brief")
+    if isinstance(brief, dict):
+        brief = CompanyBrief.model_validate(brief)
+    plan = plan_round(setup, brief, chat_factory=chat_factory, bank=bank)
+    return {"plan": plan.model_dump(mode="json")}
 
 
 # --- printing ---------------------------------------------------------------------------

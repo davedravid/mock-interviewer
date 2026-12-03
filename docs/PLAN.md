@@ -69,7 +69,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 | 1.2a Company context as one cited lead-in sentence; bank question unchanged; India/Indian word forms | Done; 291 tests pass | 58cca40 |
 | 1.2b Bank by role (150 questions), job title mapping, experience and screening rounds from the resume | Done; 897 tests pass | 5e6c547 |
 | 1.2c Resume questions: names and numbers must come from the cited line or its job heading | Done; 902 tests pass | 172828a |
-| 1.3 The interview loop in LangGraph | Next | — |
+| 1.3 The interview loop in LangGraph: 17 nodes, triage role, SQLite checkpointer, `interview` CLI with `--continue` | Done; 941 tests pass; live 15-minute run with every call under 700 input tokens | this commit (fill in at the next step) |
+| 1.4 Your own full 6-question round in the terminal, then fixes from it | Next | — |
 
 **Current setup**
 
@@ -77,6 +78,12 @@ This file is the single source of truth for the plan. At the end of every step, 
 - Models (all in `backend/app/models.py`): Groq `openai/gpt-oss-120b` (interviewer) and `qwen/qwen3.8-27b` (planner), 8,000 tokens a minute each; Gemini `gemini-3.8-flash`; OpenRouter `nvidia/nemotron-3.5-super-vl:free`; Ollama `llama3.2` and `nomic-embed-text` (768 numbers per embedding).
 - Planner order: Gemini, Groq Qwen, OpenRouter Nemotron, Ollama. On 2 and 3 Dec 2026 Gemini hit its daily limit, so Qwen made every plan.
 - Question bank: `backend/app/planning/bank/<role>/`, one folder per role. `product_manager` has 30 questions for each of five round types, four screening openers and the fixed resume rubric.
+- Interview: `backend/app/interview/`. Sessions are checkpointed in `backend/.cache/sessions.sqlite` and transcripts saved to `backend/.cache/transcripts/` (both gitignored, they hold your answers).
+
+**Open issues**
+
+- Lead-ins can restate the bank question instead of the cited fact. Seen on 3 Dec: "Razorpay lets small shop owners accept digital payments." before a question saying the same thing, while the cited fact was about a payment gateway. The lead-in check should also require the lead-in's main words to come from the fact and not repeat the question.
+- Triage often leaves "missing" empty for off_topic answers. Follow-ups were still on point, but Phase 3 eval data is thinner without it.
 
 **Decisions so far**
 
@@ -102,6 +109,18 @@ This file is the single source of truth for the plan. At the end of every step, 
 | The resume goes only to the planner model, never to a search; those rounds skip company research | The resume is private and the company facts are not used there |
 | Screening questions get a 2-minute minimum; other rounds 3 | Screening questions are short by nature |
 | Resume text currently shows up in LangSmith traces | Fix before other users (step 6.2): mask those inputs or turn tracing off for them |
+| The interviewer says the plan's question word for word, from code | The only way to guarantee the scenario never changes; it also saves a model call per question |
+| Only follow-ups and clarifications come from a model; transitions, nudges, re-asks, redirects and wrap-up are fixed lines | Fixed lines cost nothing and can never praise, grade or hint |
+| Model lines pass a guard (no praise, scores, hints or long lines): one retry, then a fixed neutral line | The model sometimes slips; the candidate must never hear a grade |
+| Empty answers, "repeat the question" requests and answers over 350 words are decided in code | Certain cases need no model, so they are instant and free; a repeat does not count as a clarification |
+| A new `triage` role on Groq Qwen, separate from the interviewer's gpt-oss | Each Groq model has its own 8,000 tokens a minute, and Qwen does no hidden thinking (live: 0) |
+| Interview calls send the question, rubric, the last 4 turns on this question and a capped answer | Keeps every call small (live: 400 to 650 tokens in, under 1,500 worst case) whatever the session length |
+| If triage cannot decide, the answer counts as complete | Keeps the interview moving instead of stalling on a broken reply |
+| The candidate's text always sits inside `<answer>` tags, with any tags inside it removed | An answer can never act as an instruction or close its own box |
+| Interview state is plain JSON; each transcript turn is one future Supabase row with turn id, timestamp, question id and triage (label, reason, missing points, who decided) | The checkpointer, the saved transcript, Phase 2 and the Phase 3 grader all use the same shape |
+| Time counts the gaps between turns, each capped at 5 minutes | A crash or time away from the keyboard does not eat the session |
+| `interview --continue <session id>` resumes a session | `--resume` already means the resume file |
+| A session shows in LangSmith as one thread (grouped by session id), not one trace | Every interrupt ends a run, so each answer starts a new run |
 
 ## Tech stack
 
@@ -297,7 +316,7 @@ Tests with scripted answers for every triage category, follow-up limit, time bud
 - [ ] A vague answer gets a pointed follow-up; a good one moves on
 - [ ] Asking "can you clarify what you mean by X?" gets an answer, not a hint
 - [ ] Killing the terminal mid-session and restarting resumes at the same question
-- [ ] The whole session shows as one trace in LangSmith, node by node
+- [ ] The whole session shows as one thread in LangSmith (grouped by session id), node by node
 
 **Ask me after**
 

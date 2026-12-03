@@ -327,7 +327,11 @@ def test_planner_node_adds_the_plan_to_the_state(monkeypatch):
     from app.planning import planner
     monkeypatch.setattr(planner, "_default_chat_factory", lambda: FakeChat(GOOD))
     update = planner_node({"setup": setup(), "brief": BRIEF})
-    assert isinstance(update["plan"], RoundPlan)
+    assert RoundPlan.model_validate(update["plan"]).company == "Acme"
+    # The interview graph passes plain dicts, since its state is JSON.
+    update = planner_node({"setup": setup().model_dump(mode="json"), "brief": BRIEF.model_dump(mode="json")},
+                          chat_factory=lambda: FakeChat(GOOD))
+    assert len(update["plan"]["questions"]) == 6
 
 
 def test_format_plan_shows_minutes_and_the_lead_in_fact():
