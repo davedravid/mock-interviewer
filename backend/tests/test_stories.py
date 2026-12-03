@@ -10,7 +10,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from app import cli
-from app.stories.bank import StoryBank
+from app.stories.bank import USED_MIN, StoryBank
 from app.stories.embed import DIMENSIONS, Embedder, EmbedError
 from app.stories.extract import extract_stories
 from app.storage.sessions import delete_my_data, remote_counts
@@ -377,3 +377,12 @@ def test_answering_m_at_the_copy_prompt_merges(cli_bank):
     answers = iter(["a", "m"])
     cli.cmd_stories_review(None, read_line=lambda prompt="": next(answers))
     assert len(cli_bank.stories()) == 1
+
+
+def test_the_story_an_answer_retold_is_recorded_as_used():
+    b = approved_bank()
+    values = session_values("Tell me about a launch.",
+                            "I launched Streamly Rooms video meetings for enterprise clients and signed 4 of them.")
+    [used] = b.used_stories(values)
+    assert used["title"] == "Streamly Rooms launch" and used["position"] == 3 and used["similarity"] >= USED_MIN
+    assert b.used_stories(session_values("Tell me about a launch.", "I enjoy hiking on weekends.")) == []

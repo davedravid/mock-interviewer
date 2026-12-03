@@ -113,6 +113,41 @@ def _brief_for(setup: SessionSetup, args: argparse.Namespace) -> CompanyBrief | 
     return brief
 
 
+MEMORY_OFFLINE = "Memory is unavailable ({reason}), so this round is planned without your past sessions."
+
+
+def _load_memory(setup: SessionSetup) -> dict | None:
+    """What the planner knows from your past sessions, or None (with one line) when Supabase is down."""
+    from app.memory.memory import load_memory
+    from app.storage.supabase_store import StoreError
+
+    if setup.round_type in (RoundType.EXPERIENCE, RoundType.SCREENING):
+        return None  # built from the resume and openers, so memory does not change them
+    try:
+        store, user_id = _store_and_user()
+        memory = load_memory(store, user_id, setup.company)
+    except StoreError as exc:
+        print(MEMORY_OFFLINE.format(reason=exc))
+        return None
+    print("Memory for the planner:\n  " + memory["text"].replace("\n", "\n  "))
+    return memory
+
+
+def _refresh_skills(quiet: bool = False) -> None:
+    """Rebuild skill levels from the last sessions in Supabase. A failure only prints a line."""
+    from app.memory.memory import refresh_skills
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        levels = refresh_skills(store, user_id)
+    except StoreError as exc:
+        print(f"  Skills: not updated ({exc}). They update at the next sync.")
+        return
+    if not quiet:
+        print(f"  Skills: updated from your last sessions ({len(levels)} skills with data).")
+
+
 def cmd_plan(args: argparse.Namespace) -> int:
     setup = _setup_from(args)
     if setup is None:
@@ -121,9 +156,10 @@ def cmd_plan(args: argparse.Namespace) -> int:
     print()
     brief = _brief_for(setup, args)
     print()
+    memory = _load_memory(setup)
     print("Planning the round...")
     try:
-        plan = plan_round(setup, brief)
+        plan = plan_round(setup, brief, memory=memory)
     except ResumeRequiredError as exc:
         print(str(exc))
         return 2
@@ -247,15 +283,21 @@ class _Conversation:
             payload = pending_interrupt(self.graph.invoke(Command(resume=answer), self.config))
         values = dict(self.graph.get_state(self.config).values)
         path, synced = self.saver.save(values, final=True)
-        suggestions, why_not = _story_suggestions(values) if synced else ([], "the session is not in Supabase yet")
-        if suggestions:
+        suggestions, used, why_not = (_story_suggestions(values) if synced
+                                      else ([], [], "the session is not in Supabase yet"))
+        if suggestions or used:
+            from app.interview.transcript import counts
+
             values["story_suggestions"] = suggestions
+            values["summary"] = {**counts(values), "stories_used": used}
             path, synced = self.saver.save(values, final=True)
         print()
         print(format_summary(values, path))
         if why_not:
             print(f"  Story suggestions: none ({why_not})")
         print("  Supabase: saved" if synced else "  Supabase: not saved yet. Run:  uv run python -m app.cli sync")
+        if synced:
+            _refresh_skills()
         return 0
 
 
@@ -291,10 +333,11 @@ def cmd_interview(args: argparse.Namespace) -> int:
     _print_setup(setup)
     print()
     brief = _brief_for(setup, args)
+    memory = _load_memory(setup)
     print("\nPlanning the round...")
     config = run_config(setup.session_id)
     convo = _Conversation(graph, config, args.show_triage)
-    return convo.run(pending_interrupt(graph.invoke(initial_state(setup, brief), config)))
+    return convo.run(pending_interrupt(graph.invoke(initial_state(setup, brief, memory), config)))
 
 
 # --- stored sessions ---------------------------------------------------------------------
@@ -405,6 +448,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
     done, error = sync_unsynced(store, user_id, load_values=_load_local_values)
     for sid in done:
         print(f"  uploaded {sid}")
+    if done:
+        _refresh_skills()
     if error:
         print(f"Stopped: {error}. {len(waiting) - len(done)} session(s) still waiting; run sync again later.")
         return 1
@@ -440,11 +485,61 @@ def cmd_delete_my_data(args: argparse.Namespace, read_line=input) -> int:
     return 0
 
 
+# --- memory --------------------------------------------------------------------------------
+
+
+def cmd_memory(args: argparse.Namespace) -> int:
+    from app.memory.memory import build_memory, recent_sessions, stored_levels, stories_used
+    from app.memory.skills import SKILLS
+    from app.storage.supabase_store import StoreError
+
+    try:
+        store, user_id = _store_and_user()
+        sessions = recent_sessions(store, user_id)
+        levels = stored_levels(store, user_id)
+    except StoreError as exc:
+        print(f"Cannot read memory: {exc}.")
+        return 1
+    print("Skill levels (1 to 5, from your last sessions):")
+    if not levels:
+        print("  none yet: finish a session first")
+    for skill, label in SKILLS.items():
+        v = levels.get(skill)
+        if v:
+            print(f"  {label:32} level {v['level']}  ({v['shown']} of {v['points']} points shown, "
+                  f"evidence turns kept: {len(v['evidence'])})")
+        else:
+            print(f"  {label:32} no data")
+    print("\nStories used, by company:")
+    companies = list(dict.fromkeys(s.get("company") or "" for s in sessions))
+    any_used = False
+    for company in companies:
+        titles = stories_used(sessions, company)
+        if titles:
+            any_used = True
+            print(f"  {company}: " + "; ".join(titles))
+    if not any_used:
+        print("  none yet")
+    print("\nLast sessions:")
+    for s in sessions[:5]:
+        print(f"  {(s.get('started_at') or '')[:16].replace('T', ' ')}  {s.get('company')}, "
+              f"{s.get('round_type')}, {s.get('status')}, {_answered(s.get('summary'))}")
+    if not sessions:
+        print("  none yet")
+    company = args.company or (sessions[0].get("company") if sessions else "the company")
+    memory = build_memory(sessions, levels, company)
+    print(f"\nWhat the planner would read for {company} ({len(memory['text'].split())} words):")
+    print("  " + memory["text"].replace("\n", "\n  "))
+    if memory["avoid_ids"]:
+        print("Not asked again (from your last 3 sessions): " + ", ".join(memory["avoid_ids"]))
+    return 0
+
+
 # --- story bank -----------------------------------------------------------------------------
 
 
-def _story_suggestions(values: dict) -> tuple[list[dict], str | None]:
-    """Suggestions after the interview only. Returns (suggestions, why there are none, if it failed)."""
+def _story_suggestions(values: dict) -> tuple[list[dict], list[dict], str | None]:
+    """After the interview only. Returns (suggestions, stories used, why there are none, if it failed)."""
     from app.stories.bank import StoryBank
     from app.stories.embed import EmbedError
     from app.storage.supabase_store import StoreError
@@ -453,10 +548,10 @@ def _story_suggestions(values: dict) -> tuple[list[dict], str | None]:
         store, user_id = _store_and_user()
         bank = StoryBank(store, user_id)
         if not bank.stories("approved"):
-            return [], None
-        return bank.suggestions(values), None
+            return [], [], None
+        return bank.suggestions(values), bank.used_stories(values), None
     except (StoreError, EmbedError) as exc:
-        return [], str(exc)
+        return [], [], str(exc)
 
 
 def _bank():
@@ -683,6 +778,10 @@ def main(argv: list[str] | None = None) -> int:
     se.add_argument("--drafts", action="store_true", help="Search unapproved drafts too (clearly labelled)")
     se.set_defaults(func=cmd_stories_search)
     st_sub.add_parser("embed", help="Embed stories saved while Ollama was down").set_defaults(func=cmd_stories_embed)
+
+    m = sub.add_parser("memory", help="Your skill levels, stories used and what the planner remembers")
+    m.add_argument("--company", default=None, help="Show the planner summary for this company")
+    m.set_defaults(func=cmd_memory)
 
     d = sub.add_parser("delete-my-data", help="Delete everything stored for you, in Supabase and on this computer")
     d.set_defaults(func=cmd_delete_my_data)

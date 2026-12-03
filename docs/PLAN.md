@@ -78,7 +78,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 | 2.1 Sessions in Supabase: 6 tables with RLS, saved after every answer, offline copy plus `sync`, `sessions`, `show`, `delete-my-data` | Done; 983 tests pass plus 1 live test (passed); real 10-minute round saved: 22 turns, 3 question records | 4819777 |
 | 2.1a Off-topic follow-ups steer back to the question; missed two-asks line kept as a known gap for Phase 3; CLAUDE.md rule on hosted database changes | Done; 983 tests pass, 1 known gap marked | 8c611de |
 | 2.2 Story bank: pgvector stories table and `match_stories`, extractor with code checks, review, embed, search, dedupe, story suggestions after a session | Done; 1005 tests pass, live test passes; 14 drafts from your resume (4 flagged as copies), none approved yet | 9f86f83 |
-| 2.2a You approved 14 stories; the 4 flagged copies (similarity 0.92 to 0.98, no extra bullets) were deleted with your approval, leaving 10. Review now asks before approving a flagged copy | Done; 1008 tests pass | this commit (fill in at the next step) |
+| 2.2a You approved 14 stories; the 4 flagged copies (similarity 0.92 to 0.98, no extra bullets) were deleted with your approval, leaving 10. Review now asks before approving a flagged copy | Done; 1008 tests pass | 8a3284b |
+| 2.3 Memory feeds planning: rule-based skill levels from triage, `stories_used` in the session summary, a code-built memory summary (300 words max), no bank repeats from the last 3 sessions, at least 2 picks on weak skills, `memory` command | Done; 1039 tests pass; demo under a throwaway user (deleted after, your rows untouched) | this commit (fill in at the next step) |
 
 **Current setup**
 
@@ -96,6 +97,9 @@ This file is the single source of truth for the plan. At the end of every step, 
 - Story drafts can add context the resume does not state, like "Streamly needed a new product offering to expand its enterprise client base". Code checks numbers and names, not inferred reasons; that is what review is for. Phase 3 could judge it.
 - When Groq's per-minute budget is used up, a planner retry falls through to Ollama llama3.2, whose stories broke most rules. A short wait for Groq may beat a weak fallback for long jobs like story building.
 - The two-asks check missed "a concrete example of how you would handle X and the trade-offs you would consider" (3 Dec live run). Kept as a known gap (`KNOWN_GAP_TWO_ASKS`, an expected-failure test) for the Phase 3 follow-up eval.
+- Skill levels come from keyword rules on rubric points (98% of 616 points map to a skill). They are rough: a point like "Involves legal, engineering and customer-facing teams early" counts for stakeholders and user understanding. The Phase 3 grader replaces them.
+- In a metrics round nearly every question tests metrics, so "2 picks on a weak skill" is easy to meet when metrics is the weak skill. The rule matters more across round types.
+- Your own skills table is still empty: it fills at your next finished session or sync. It was not written during step 2.3 because that changes hosted data.
 - Triage often leaves "missing" empty for off_topic answers. Follow-ups were still on point, but Phase 3 eval data is thinner without it.
 
 **Decisions so far**
@@ -161,6 +165,18 @@ This file is the single source of truth for the plan. At the end of every step, 
 | Suggestions: answer to story at 0.68 or more counts as "used"; a story fits a question at 0.62 or more; "clearly better" is 0.08 above the used story. Without a used story, suggestions only in behavioural, experience and screening rounds | Set from real scores: unrelated questions top out at 0.57, a retold story scores 0.79 against itself and at most 0.58 against others |
 | Approving a flagged copy in review asks "This looks like a copy of X. Approve anyway?" and offers merge | Approving cleared the flag, so 4 copies went live on 3 Dec and could fill two of the three search slots with one story |
 | Stories need Supabase; `stories build` stops with a clear message if it is down | Unlike interviews, nothing is lost by trying again later |
+| Skill levels are rule based for now: keyword rules map each rubric point to one or more of 10 PM skills; triage's "missing" list says which points an answer missed | The real grader is Phase 3. Triage already names missed points, so this costs no model calls |
+| Covered: points the last answer covered (complete covers all). Missed: points triage listed, or all of them for off_topic, dont_know, skipped, timed_out. A vague answer with nothing listed is left out | An empty "missing" list on a vague answer says nothing about which points were there |
+| A question the interviewer moved on from ("unanswered") is judged by its last answer | Found in the 2.3 demo: two "I do not know" answers end as unanswered, and the first rule ignored them |
+| Level = 1 + round(4 x share of points shown), from the last 10 sessions, rebuilt from scratch after each session and each sync; at most 10 (session, turn) pairs kept as evidence | Rebuilding means a resave or sync can never count a session twice; old sessions age out |
+| A skill needs 2 data points before it can be weak (level 3 or below); ties go to the lower share shown, then the most evidence | One missed point is noise. In the demo metrics had 7 missed points and must come before a skill with 2 |
+| The planner's memory is built by code and capped at 300 words: top 3 weak skills with levels, stories already used with this company, last session date and round type | A small model follows a few clear facts better than a long history, and the plan prompt must fit Groq's 8,000 tokens a minute. The demo summary was 32 words |
+| Bank questions from the last 3 sessions are taken out of the pool; screening openers and resume questions are exempt | The openers are the same four every screening call by design |
+| The planner sees skill tags next to each question ("ma-05 [metrics, framing]") and must pick at least 2 tagged with a weak skill; code checks it, one retry, then the fallback picks 2 such questions first | The model is told the rule, but code enforces it, the same as the question count |
+| Experience and screening rounds ignore memory for now | They are built from the resume and the fixed openers, not the bank |
+| If Supabase is down, the round is planned without memory and one line says so | Memory helps but must never block an interview |
+| Stories used are the approved story each answer retold (0.68 or more), saved in the session summary as `stories_used` | Same match the suggestions use, so "used" means one thing everywhere |
+| The 2.3 demo ran under a throwaway user id, deleted afterwards | Your call: deliberately weak answers must not count in your real skill levels |
 | The follow-up aims at the first missing rubric point only | Sending every missing point invited the model to ask about several at once |
 
 ## Tech stack
@@ -422,10 +438,10 @@ Commit and explain what goes into the planner's context and why.
 
 **Done when**
 
-- [ ] Session 2 targets a weak area from session 1 without you asking
-- [ ] The debrief suggests a better story for at least one question
-- [ ] Pausing Supabase mid-session doesn't lose the transcript
-- [ ] "Show my memory" and "delete my data" both work
+- [x] Session 2 targets a weak area from session 1 without you asking. 3 Dec demo: weak metrics answers in a 15-minute metrics round made metrics level 1; the session 2 plan put metrics first in memory, marked all 6 questions as working on a weak skill and asked none of session 1's 3 questions again. (A plan, not a full second interview.)
+- [ ] The debrief suggests a better story for at least one question. Works with fakes; not seen live yet, because a live session with your approved stories has not run since step 2.2.
+- [x] Pausing Supabase mid-session doesn't lose the transcript. Shown with a fake that goes down mid-session (step 2.1); a real pause of the free project was not tried.
+- [x] "Show my memory" and "delete my data" both work. `memory` showed levels, stories, last sessions and the planner summary for the demo user; a test proves skills and stories go with delete-my-data, and the migrations cascade both from users. The demo user was removed with the same one-row delete.
 
 **Ask me after**
 

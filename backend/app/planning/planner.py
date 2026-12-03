@@ -36,6 +36,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langsmith import traceable
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+from app.memory.skills import TAGS, question_skills
 from app.models import describe_error
 from app.planning.bank import BankQuestion, QuestionBank, RoleBank, default_bank
 from app.research.brief import CompanyBrief, Fact, _estimate, _extract_json, _reply_text, _was_cut_off
@@ -136,6 +137,7 @@ class PlannedQuestion(BaseModel):
     follow_ups: list[str]  # examples for the interviewer in step 1.3
     fact_used: str | None = None  # the fact the lead-in states, with its label
     resume_line: str | None = None  # for resume questions: "R7: the line it came from"
+    targets: list[str] = Field(default_factory=list)  # weak skills from memory that this question tests
 
     @property
     def has_lead_in(self) -> bool:
@@ -242,6 +244,9 @@ Rules:
 
 Reply with JSON only, in exactly this shape:
 {{"questions": [{{"bank_id": "ps-08", "lead_in": "One sentence stating fact F2.", "fact_used": "F2", "relevance": "both are about voice features", "minutes": 5}}, {{"bank_id": "ps-01", "lead_in": "", "fact_used": "", "relevance": "", "minutes": 4}}]}}"""
+
+WEAK_RULE = ("\n{n}. From past sessions the candidate is weak at: {tags}. At least {need} of your picks must "
+             "carry one of these tags in [brackets].")
 
 BEHAVIOURAL_RULE = ("\n7. This is a behavioural round: questions are about the candidate's own past, so never add "
                     "a lead-in. Only pick and order the questions, using the facts to choose what fits the role.")
@@ -380,15 +385,50 @@ class _Facts:
         return "\n".join(lines)
 
 
-def _user_message(setup: SessionSetup, pool: list[BankQuestion], facts: _Facts) -> str:
-    # Question texts only: the rubrics stay in the bank, which keeps the
-    # prompt small now that each round has about 30 questions.
-    bank = "\n".join(f"{q.id}: {q.text}" for q in pool)
+def skill_tags(q: BankQuestion) -> list[str]:
+    """The skills a bank question tests, as short tags."""
+    return [TAGS[s] for s in question_skills(q.strong_answer)]
+
+
+def _user_message(setup: SessionSetup, pool: list[BankQuestion], facts: _Facts,
+                  memory: dict[str, Any] | None = None) -> str:
+    # Question texts and skill tags only: the rubrics stay in the bank, which
+    # keeps the prompt small now that each round has about 30 questions.
+    bank = "\n".join(f"{q.id} [{', '.join(skill_tags(q))}]: {q.text}" for q in pool)
+    past = f"\n\nFrom past sessions:\n{memory['text']}" if memory and memory.get("text") else ""
     return (
         f"Role: {setup.target_role} ({setup.seniority}) at {setup.company}\n"
         f"Round: {setup.round_type.label}, {setup.length_minutes} minutes\n\n"
-        f"Question bank:\n{bank}\n\n{facts.prompt_block()}"
+        f"Question bank:\n{bank}\n\n{facts.prompt_block()}{past}"
     )
+
+
+# --- memory rules: no repeats, and questions that work on weak skills ------------------
+
+
+MIN_WEAK_PICKS = 2
+
+
+def _targets(q: BankQuestion, weak: list[str]) -> list[str]:
+    return [s for s in question_skills(q.strong_answer) if s in weak]
+
+
+def _fresh_pool(pool: list[BankQuestion], memory: dict[str, Any] | None, target: int) -> tuple[list[BankQuestion], str | None]:
+    """The pool without questions from the last few sessions, unless that leaves too few."""
+    avoid = set((memory or {}).get("avoid_ids") or [])
+    fresh = [q for q in pool if q.id not in avoid]
+    if len(fresh) == len(pool):
+        return pool, None
+    if len(fresh) < target:
+        return pool, "Too few new questions were left, so some from your last sessions may come back."
+    return fresh, None
+
+
+def _weak_need(pool: list[BankQuestion], weak: list[str], target: int) -> int:
+    """How many picks must test a weak skill: 2, or fewer if the pool cannot give that many."""
+    if not weak:
+        return 0
+    return min(MIN_WEAK_PICKS, target, sum(1 for q in pool if _targets(q, weak)))
 
 
 _BULLET = re.compile(r"^[●•▪◦·*\-–]\s*")
@@ -476,7 +516,8 @@ def _resume_message(setup: SessionSetup, lines: ResumeLines) -> str:
 # --- checking the model's reply ------------------------------------------------------
 
 
-def _problems(draft: _Draft, pool: dict[str, BankQuestion], length: int, round_type: RoundType) -> list[str]:
+def _problems(draft: _Draft, pool: dict[str, BankQuestion], length: int, round_type: RoundType,
+              weak: list[str] | None = None, need: int = 0) -> list[str]:
     """Reasons the whole reply is unusable. Empty means it can be used."""
     problems = []
     # An exact count, not a range: given a range the model picks the fewest.
@@ -489,6 +530,11 @@ def _problems(draft: _Draft, pool: dict[str, BankQuestion], length: int, round_t
         problems.append(f"these ids are not in the bank list: {', '.join(unknown)}")
     if len(set(ids)) != len(ids):
         problems.append("it used the same bank id twice")
+    if need and not unknown:
+        hits = sum(1 for i in ids if _targets(pool[i], weak or []))
+        if hits < need:
+            tags = ", ".join(TAGS[w] for w in weak or [])
+            problems.append(f"only {hits} picks carry a weak skill tag ({tags}); at least {need} must")
     return problems
 
 
@@ -572,7 +618,7 @@ def _resume_problem(q: _ResumeDraftQuestion, lines: ResumeLines, known: str, max
 
 
 def _build_plan(setup: SessionSetup, draft: _Draft, pool: dict[str, BankQuestion], facts: _Facts,
-                made_by: str, company_note: str | None) -> RoundPlan:
+                made_by: str, company_note: str | None, weak: list[str] | None = None) -> RoundPlan:
     notes = []
     minutes = fit_minutes([q.minutes for q in draft.questions], question_minutes(setup.length_minutes),
                           min_minutes(setup.round_type))
@@ -596,6 +642,7 @@ def _build_plan(setup: SessionSetup, draft: _Draft, pool: dict[str, BankQuestion
             lead += "."
         item = _bank_item(original, i, mins)
         item.lead_in, item.fact_used = lead, fact_used
+        item.targets = _targets(original, weak or [])
         item.text = f"{lead} {original.text}" if lead else original.text
         questions.append(item)
     return _new_plan(setup, questions, made_by, notes, company_note)
@@ -657,12 +704,14 @@ def _openers_only(setup: SessionSetup, role: RoleBank, made_by: str, notes: list
 
 
 def fallback_plan(setup: SessionSetup, bank: QuestionBank, reason: str,
-                  company_note: str | None = None) -> RoundPlan:
+                  company_note: str | None = None, memory: dict[str, Any] | None = None) -> RoundPlan:
     """Pick questions straight from the bank, with equal time each.
 
     The pick is random but repeatable: the same session always gets the same
     questions, which makes a resumed session and the tests predictable.
     Experience falls back to behavioural questions, screening to the openers.
+    For a bank round with memory, questions from the last sessions are left
+    out and the first picks are ones that work on a weak skill.
     """
     role = bank.role(setup.role_id)
     note = f"The model could not plan the round ({reason}), so questions come straight from the bank."
@@ -671,12 +720,21 @@ def fallback_plan(setup: SessionSetup, bank: QuestionBank, reason: str,
     source = RoundType.BEHAVIOURAL if setup.round_type == RoundType.EXPERIENCE else setup.round_type
     pool = role.for_round(source)
     n = min(default_count(setup.length_minutes, setup.round_type), len(pool))
-    picked = random.Random(setup.session_id).sample(pool, n)
     if setup.round_type == RoundType.EXPERIENCE:
+        picked = random.Random(setup.session_id).sample(pool, n)
         return _finish(setup, [(_bank_item(q, 0, 0), None) for q in picked], "question bank (fallback)",
                        [note.replace("from the bank", "from the behavioural bank")], fallback=True)
+    pool, pool_note = _fresh_pool(pool, memory, n)
+    weak = (memory or {}).get("weak_skills") or []
+    rng = random.Random(setup.session_id)
+    hitting = [q for q in pool if _targets(q, weak)]
+    first = rng.sample(hitting, _weak_need(pool, weak, n))
+    picked = first + rng.sample([q for q in pool if q not in first], n - len(first))
     draft = _Draft(questions=[_DraftQuestion(bank_id=q.id) for q in picked])
-    plan = _build_plan(setup, draft, {q.id: q for q in pool}, _Facts([]), "question bank (fallback)", company_note)
+    plan = _build_plan(setup, draft, {q.id: q for q in pool}, _Facts([]), "question bank (fallback)", company_note,
+                       weak)
+    if pool_note:
+        plan.notes.append(pool_note)
     plan.fallback = True
     plan.notes.append(note)
     return plan
@@ -736,17 +794,21 @@ def _errors(exc: ValidationError) -> list[str]:
     return [e["msg"] for e in exc.errors()]
 
 
-def _plan_bank_round(setup, bank, role, brief, chat_factory) -> RoundPlan:
+def _plan_bank_round(setup, bank, role, brief, chat_factory, memory=None) -> RoundPlan:
     facts_list, company_note = _company_facts(brief)
     facts = _Facts(facts_list)
-    pool_list = role.for_round(setup.round_type)
-    pool = {q.id: q for q in pool_list}
     target = default_count(setup.length_minutes, setup.round_type)
+    pool_list, pool_note = _fresh_pool(role.for_round(setup.round_type), memory, target)
+    pool = {q.id: q for q in pool_list}
+    weak = (memory or {}).get("weak_skills") or []
+    need = _weak_need(pool_list, weak, target)
 
     round_rule = BEHAVIOURAL_RULE if setup.round_type == RoundType.BEHAVIOURAL else ""
+    if need:
+        round_rule += WEAK_RULE.format(n=8 if round_rule else 7, tags=", ".join(TAGS[w] for w in weak), need=need)
     system = SYSTEM_PROMPT.format(target=target, max_words=MAX_LEAD_IN_WORDS,
                                   minutes=question_minutes(setup.length_minutes), round_rule=round_rule)
-    base = [SystemMessage(system), HumanMessage(_user_message(setup, pool_list, facts))]
+    base = [SystemMessage(system), HumanMessage(_user_message(setup, pool_list, facts, memory))]
     token_log.info("plan prompt ~%d tokens, %d bank questions, %d usable and %d background facts",
                    _estimate(system + base[1].content), len(pool_list), len(facts.usable), len(facts.background))
 
@@ -755,16 +817,20 @@ def _plan_bank_round(setup, bank, role, brief, chat_factory) -> RoundPlan:
             draft = _Draft.model_validate(data)
         except ValidationError:
             return None, ["it was not valid JSON in the required shape"]
-        problems = _problems(draft, pool, setup.length_minutes, setup.round_type)
+        problems = _problems(draft, pool, setup.length_minutes, setup.round_type, weak, need)
         if problems:
             return None, problems
         try:
-            return _build_plan(setup, draft, pool, facts, who, company_note), []
+            return _build_plan(setup, draft, pool, facts, who, company_note, weak), []
         except ValidationError as exc:
             return None, _errors(exc)
 
     plan, reasons = _ask(chat_factory, base, build)
-    return plan or fallback_plan(setup, bank, "; ".join(reasons) or "no reply", company_note)
+    if plan is None:
+        return fallback_plan(setup, bank, "; ".join(reasons) or "no reply", company_note, memory)
+    if pool_note:
+        plan.notes.append(pool_note)
+    return plan
 
 
 def _plan_experience(setup, bank, role, chat_factory) -> RoundPlan:
@@ -832,7 +898,9 @@ def _plan_screening(setup, bank, role, chat_factory) -> RoundPlan:
 
 @traceable(name="plan_round")
 def plan_round(setup: SessionSetup, brief: CompanyBrief | None, *, chat_factory=None,
-               bank: QuestionBank | None = None) -> RoundPlan:
+               bank: QuestionBank | None = None, memory: dict[str, Any] | None = None) -> RoundPlan:
+    """Plan one round. memory (from app.memory) is used by bank rounds only:
+    experience and screening rounds are built from the resume and openers."""
     bank = bank or default_bank()
     chat_factory = chat_factory or _default_chat_factory
     role = bank.role(setup.role_id)
@@ -842,7 +910,7 @@ def plan_round(setup: SessionSetup, brief: CompanyBrief | None, *, chat_factory=
         return _plan_experience(setup, bank, role, chat_factory)
     if setup.round_type == RoundType.SCREENING:
         return _plan_screening(setup, bank, role, chat_factory)
-    return _plan_bank_round(setup, bank, role, brief, chat_factory)
+    return _plan_bank_round(setup, bank, role, brief, chat_factory, memory)
 
 
 def planner_node(state: dict[str, Any], *, chat_factory=None, bank: QuestionBank | None = None) -> dict[str, Any]:
@@ -857,7 +925,7 @@ def planner_node(state: dict[str, Any], *, chat_factory=None, bank: QuestionBank
     brief = state.get("brief")
     if isinstance(brief, dict):
         brief = CompanyBrief.model_validate(brief)
-    plan = plan_round(setup, brief, chat_factory=chat_factory, bank=bank)
+    plan = plan_round(setup, brief, chat_factory=chat_factory, bank=bank, memory=state.get("memory"))
     return {"plan": plan.model_dump(mode="json")}
 
 
@@ -886,6 +954,8 @@ def format_plan(plan: RoundPlan) -> str:
             lines.append(f"   Lead-in fact: {q.fact_used}")
         if q.resume_line:
             lines.append(f"   Resume line {q.resume_line}")
+        if q.targets:
+            lines.append("   >> Works on your weak skill: " + ", ".join(TAGS[t] for t in q.targets))
         lines.append("   Strong answer covers:")
         lines += [f"     - {p}" for p in q.rubric]
         lines.append("   Example follow-ups: " + " | ".join(q.follow_ups))

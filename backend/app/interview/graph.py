@@ -340,9 +340,9 @@ def run_config(session_id: str) -> dict[str, Any]:
             "run_name": "interview"}
 
 
-def initial_state(setup, brief) -> dict[str, Any]:
+def initial_state(setup, brief, memory: dict[str, Any] | None = None) -> dict[str, Any]:
     return {"session_id": setup.session_id, "setup": setup.model_dump(mode="json"),
-            "brief": brief.model_dump(mode="json") if brief is not None else None,
+            "brief": brief.model_dump(mode="json") if brief is not None else None, "memory": memory,
             "notes": [], "status": "planning", "transcript": []}
 
 

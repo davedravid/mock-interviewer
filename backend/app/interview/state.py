@@ -70,6 +70,7 @@ class InterviewState(TypedDict, total=False):
     setup: dict[str, Any]  # SessionSetup
     brief: dict[str, Any] | None  # CompanyBrief
     notes: list[str]  # things the CLI should show, like the company confirmation result
+    memory: dict[str, Any] | None  # what the planner knows from past sessions (app.memory), or None
     plan: dict[str, Any] | None  # RoundPlan
     questions: list[dict[str, Any]]  # QuestionRecord per plan question, replaced whole
     q_index: int

@@ -152,23 +152,38 @@ class StoryBank:
 
     # --- suggestions after an interview ----------------------------------------------------------
 
-    def suggestions(self, values: dict[str, Any]) -> list[dict[str, Any]]:
-        """For each answered question: a clearly better approved story than the one used, if there is one."""
+    @staticmethod
+    def _answers(values: dict[str, Any]):
+        """(record, plan question, answer text) for each answered question."""
         plan = values.get("plan") or {}
         questions = {q["bank_id"]: q for q in plan.get("questions", [])}
-        round_type = plan.get("round_type") or (values.get("setup") or {}).get("round_type")
-        out = []
         for record in values.get("questions") or []:
-            if record["status"] != "answered":
-                continue
             q = questions.get(record["question_id"])
-            if q is None:
+            if record["status"] != "answered" or q is None:
                 continue
             answer = " ".join(t["text"] for t in values.get("transcript") or []
                               if t["speaker"] == "candidate" and t.get("question_id") == q["bank_id"]
                               and t["kind"] == "answer")
-            if not answer.strip():
-                continue
+            if answer.strip():
+                yield record, q, answer
+
+    def used_stories(self, values: dict[str, Any]) -> list[dict[str, Any]]:
+        """The approved story each answer retold, if any: one entry per question that used one."""
+        out = []
+        for record, q, answer in self._answers(values):
+            used = self.search(answer, k=1)
+            if used and used[0]["similarity"] >= USED_MIN:
+                out.append({"question_id": q["bank_id"], "position": record["position"],
+                            "story_id": used[0]["story_id"], "title": used[0]["title"],
+                            "similarity": round(used[0]["similarity"], 3)})
+        return out
+
+    def suggestions(self, values: dict[str, Any]) -> list[dict[str, Any]]:
+        """For each answered question: a clearly better approved story than the one used, if there is one."""
+        plan = values.get("plan") or {}
+        round_type = plan.get("round_type") or (values.get("setup") or {}).get("round_type")
+        out = []
+        for record, q, answer in self._answers(values):
             on_question = {m["story_id"]: m for m in self.search(q["bank_text"], k=20)}
             if not on_question:
                 return []  # no approved, embedded stories yet

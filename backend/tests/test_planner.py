@@ -14,6 +14,7 @@ from app.planning.planner import (
     count_range,
     fallback_plan,
     fit_minutes,
+    skill_tags,
     format_plan,
     plan_round,
     planner_node,
@@ -346,10 +347,10 @@ def test_prompt_separates_usable_and_background_facts():
     assert "B1 Acme is rumoured to be building a credit card." in background
 
 
-def test_prompt_lists_question_texts_only_and_the_lead_in_rules():
+def test_prompt_lists_question_texts_with_skill_tags_and_the_lead_in_rules():
     _, chat = run(GOOD)
     user = chat.calls[0][1].content
-    assert f"ps-01: {PM.get('ps-01').text}" in user
+    assert f"ps-01 [{', '.join(skill_tags(PM.get('ps-01')))}]: {PM.get('ps-01').text}" in user
     assert "Strong answer covers" not in user  # rubrics stay in the bank, the prompt stays small
     assert user.count("\nps-") == 30
     system = chat.calls[0][0].content
