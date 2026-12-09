@@ -11,6 +11,8 @@ routes.py runs each call in a worker thread so the server stays responsive.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import base64
 import time
 import uuid
@@ -191,6 +193,26 @@ class WebInterview:
         if self.payload is None:
             raise SetupError("The interview is not waiting for an answer.")
         self.payload = pending_interrupt(self.graph.invoke(Command(resume=text), self.config))
+        self._save()
+        return self.events()
+
+    def end_early(self) -> list[dict[str, Any]]:
+        """End the interview now, like the interviewer ending it: the usual ending and grading follow.
+
+        The graph is paused waiting for an answer. Writing the end node's update in its
+        place finishes the run there, with the goodbye line and status ended_early.
+        """
+        from app.interview import interviewer as say
+        from app.interview.graph import _turn
+
+        if self.config is None or self.payload is None:
+            raise SetupError("The interview is not running.")
+        values = self.values()
+        now = datetime.now(timezone.utc).timestamp()
+        turn = _turn(values, 0, "interviewer", "end", say.END_EARLY_LINE, now, by="code")
+        self.graph.update_state(self.config, {"transcript": [turn], "status": "ended_early", "last_turn_at": now},
+                                as_node="end")
+        self.payload = None
         self._save()
         return self.events()
 

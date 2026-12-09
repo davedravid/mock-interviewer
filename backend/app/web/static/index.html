@@ -4,32 +4,34 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mock interviewer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,650;12..96,750&family=Figtree:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand"><span class="logo" aria-hidden="true">
-      <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 16 0v3a3 3 0 0 1-3 3h-1v-6h4M4 12v3a3 3 0 0 0 3 3h1v-6H4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </span>Mock interviewer</div>
-    <div id="session-chip" class="chip quiet" hidden></div>
-  </header>
+  <!-- 1. Set up your round -->
+  <section id="v-setup" class="view light">
+    <header class="masthead">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Mock interviewer</div>
+      <button type="button" id="show-continue" class="link">Continue a saved interview</button>
+    </header>
 
-  <main>
-    <!-- 1. Setup -->
-    <section id="setup" class="setup">
-      <div class="setup-head">
-        <h1>Practise your next interview</h1>
-        <p>Pick your interviewer, set up the round and answer out loud, like a real call.</p>
+    <div class="setup">
+      <div class="setup-intro">
+        <h1>Practise your next interview out loud.</h1>
+        <p>Tell us about the role, pick who interviews you, then talk it through like a real call.
+          Feedback comes at the end.</p>
       </div>
 
-      <form id="setup-form" class="setup-grid">
-        <div class="card">
-          <h2>Your round</h2>
+      <form id="setup-form" class="setup-grid" novalidate>
+        <fieldset class="panel">
+          <legend>The role</legend>
           <div class="fields">
             <label>Your name <input name="name" required autocomplete="name"></label>
             <label>Company <input name="company" required placeholder="Razorpay"></label>
             <label>Role <input name="role" required placeholder="Product Manager"></label>
-            <label>Seniority <input name="seniority" required placeholder="PM"></label>
+            <label>Level <input name="seniority" required placeholder="PM"></label>
             <label>Round
               <select name="round" required>
                 <option value="behavioural">Behavioural</option>
@@ -37,151 +39,239 @@
                 <option value="metrics_analytics">Metrics and analytics</option>
                 <option value="strategy">Strategy</option>
                 <option value="execution">Execution</option>
-                <option value="experience">Experience (needs a resume)</option>
+                <option value="experience">Your experience (needs a resume)</option>
                 <option value="screening">Screening</option>
               </select>
             </label>
-            <label>Length in minutes <input name="minutes" type="number" min="10" max="90" value="30" required></label>
-            <label class="wide file">
-              <span>Resume <em>PDF, TXT or MD, optional</em></span>
+            <label>Length
+              <select name="minutes">
+                <option value="15">15 minutes</option>
+                <option value="20">20 minutes</option>
+                <option value="30" selected>30 minutes</option>
+                <option value="45">45 minutes</option>
+                <option value="60">60 minutes</option>
+              </select>
+            </label>
+            <label class="wide drop" id="drop">
+              <span class="drop-title">Resume <em>optional</em></span>
+              <span id="drop-text" class="drop-text">Add a PDF, TXT or MD file so questions can use your experience</span>
               <input name="resume" type="file" accept=".pdf,.txt,.md">
             </label>
+            <label class="check wide"><input name="practice_test" type="checkbox"> Practice run, keep it out of my progress</label>
           </div>
-        </div>
+        </fieldset>
 
-        <div class="card">
-          <h2>Your interviewer</h2>
+        <fieldset class="panel">
+          <legend>Your interviewer</legend>
           <div id="personas" class="personas" role="radiogroup" aria-label="Interviewer"></div>
-          <button type="button" id="preview-voice" class="ghost small">
-            <svg class="i" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Hear a sample
-          </button>
-          <p id="voice-hint" class="hint" hidden>This browser has no natural voices, so the interviewer sounds robotic.
-            Microsoft Edge has the softest voices.</p>
-          <label class="check"><input name="practice_test" type="checkbox"> Practice test, not counted in your skills</label>
-          <button type="submit" id="start" class="primary big">Start the interview</button>
-          <p class="hint">Use Chrome or Edge. The page asks for your microphone when you start. Headphones keep the
-            interviewer's voice out of your mic.</p>
+          <p id="voice-hint" class="hint" hidden>Voices sound robotic in this browser. Microsoft Edge has the most natural ones.</p>
+        </fieldset>
+
+        <div class="setup-go">
+          <p id="setup-error" class="error" role="alert" hidden></p>
+          <button type="submit" id="start" class="btn primary big">Start the interview</button>
+          <p class="hint">Chrome or Edge works best. Headphones keep the interviewer's voice out of your mic.</p>
         </div>
       </form>
+    </div>
 
-      <form id="resume-form" class="resume-row">
-        <label>Continue a saved session <input name="session_id" placeholder="Session id"></label>
-        <button type="submit">Continue</button>
-      </form>
-    </section>
-
-    <!-- 2. The call -->
-    <section id="live" class="call" hidden>
-      <div class="callbar">
-        <div class="meta"><span class="live-dot" aria-hidden="true"></span><span id="call-title">Setting up</span></div>
-        <div class="meta-right"><span id="progress" class="chip" hidden></span><span id="clock" class="chip" hidden></span></div>
-      </div>
-
-      <div class="call-grid">
-        <div class="stage card">
-          <div class="who">
-            <div id="iv-ring" class="ring"><div id="iv-portrait" class="portrait"></div></div>
-            <div id="iv-name" class="who-name"></div>
-            <div id="iv-title" class="who-title"></div>
-            <div id="iv-state" class="state-pill">Preparing your round</div>
-          </div>
-          <div id="prep" class="prep">
-            <div class="spinner" aria-hidden="true"></div>
-            <ol id="status" aria-live="polite"></ol>
-          </div>
-          <p id="caption" class="caption" aria-live="polite" hidden></p>
-          <div id="confirm" class="confirm" hidden>
-            <p id="confirm-prompt"></p>
-            <div class="row"><button data-answer="yes" class="primary">Yes</button><button data-answer="no">No</button></div>
-          </div>
+    <dialog id="continue-dialog" class="dialog">
+      <form id="resume-form" method="dialog">
+        <h2>Continue a saved interview</h2>
+        <p>Paste the interview code you got when you left.</p>
+        <label>Interview code <input name="session_id" autocomplete="off" required></label>
+        <div class="row end">
+          <button type="button" class="btn ghost" data-close>Cancel</button>
+          <button type="submit" class="btn primary">Continue</button>
         </div>
+      </form>
+    </dialog>
+  </section>
 
-        <aside class="side">
-          <div class="card you">
-            <div class="you-head">
-              <div id="you-avatar" class="avatar"></div>
-              <div class="you-id"><div class="you-name">You</div><div id="mic-state" class="you-sub">Mic off</div></div>
-              <div id="meter" class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-            </div>
-            <div id="live-text" class="live-text empty">Your words show here as you speak.</div>
-            <div id="stt-note" class="stt-note" role="status" hidden></div>
-            <div id="pause" class="pause" hidden>
-              <div class="pause-label"><span id="pause-text">Pausing</span><span class="hint-inline">Keep talking to carry on</span></div>
-              <div class="bar"><div id="pause-fill"></div></div>
-            </div>
-            <div id="typing" class="typing" hidden>
-              <textarea id="typed" rows="6" placeholder="Type your answer. Ctrl+Enter sends it."></textarea>
-              <button id="send" class="primary">Send answer</button>
-            </div>
-          </div>
-
-          <div class="card panel">
-            <div class="tabs" role="tablist">
-              <button class="tab active" data-tab="transcript" role="tab">Transcript</button>
-              <button class="tab" data-tab="plan" role="tab">Round plan</button>
-              <button class="tab" data-tab="log" role="tab">Setup log</button>
-            </div>
-            <div id="transcript" class="tabpane" aria-live="polite"></div>
-            <pre id="plan-text" class="tabpane" hidden>The plan shows here once the round is ready.</pre>
-            <pre id="log" class="tabpane" hidden></pre>
-          </div>
-        </aside>
+  <!-- 2. Getting ready -->
+  <section id="v-lobby" class="view dark" hidden>
+    <div class="lobby">
+      <div class="lobby-iv">
+        <div class="ring big" id="lobby-ring"><div id="lobby-portrait" class="portrait"></div></div>
+        <h1 id="lobby-title">Getting your interview ready</h1>
+        <ol id="steps" class="steps" aria-live="polite">
+          <li data-step="resume">Reading your resume</li>
+          <li data-step="company">Learning about the company</li>
+          <li data-step="plan">Planning your questions</li>
+          <li data-step="join">Your interviewer is joining</li>
+        </ol>
       </div>
 
-      <p id="notice" class="notice" hidden></p>
+      <div class="lobby-you panel-dark">
+        <h2>Check your mic</h2>
+        <p id="mic-help" class="muted">Allow the microphone when your browser asks.</p>
+        <div class="levelbar" aria-hidden="true"><div id="lobby-level"></div></div>
+        <p id="mic-heard" class="mic-heard" aria-live="polite"></p>
+        <div class="lobby-options">
+          <label class="switch"><input type="checkbox" id="lobby-voice" checked> Interviewer speaks out loud</label>
+          <label class="switch"><input type="checkbox" id="lobby-type"> I will type my answers</label>
+        </div>
+        <div id="lobby-confirm" class="confirm" hidden>
+          <p id="lobby-confirm-prompt"></p>
+          <div class="row"><button type="button" class="btn primary" data-answer="yes">Yes</button><button type="button" class="btn ghost-dark" data-answer="no">No</button></div>
+        </div>
+        <button type="button" id="join" class="btn marigold big" disabled>Preparing your questions</button>
+        <button type="button" id="lobby-cancel" class="link light-link">Cancel and go back</button>
+      </div>
+    </div>
+    <p id="lobby-notice" class="notice" hidden></p>
+  </section>
 
-      <div class="dock">
-        <button id="hold" class="dock-btn" title="Press and hold while you think. The pause clock stops.">
-          <svg class="i" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-          <span>Hold to think</span>
+  <!-- 3. The call -->
+  <section id="v-call" class="view dark" hidden>
+    <header class="callbar">
+      <div class="call-title"><span class="rec" aria-hidden="true"></span><span id="call-title">Interview</span></div>
+      <div class="call-meta"><span id="progress" class="pill" hidden></span><span id="clock" class="pill" hidden></span></div>
+    </header>
+
+    <div class="call-grid">
+      <div class="stage">
+        <div id="iv-ring" class="ring huge"><div id="iv-portrait" class="portrait"></div></div>
+        <div class="who">
+          <div id="iv-name" class="who-name"></div>
+          <div id="iv-state" class="state">In the call</div>
+        </div>
+        <p id="caption" class="caption" aria-live="polite"></p>
+      </div>
+
+      <aside class="you-tile">
+        <div class="you-head">
+          <div id="you-avatar" class="avatar"></div>
+          <div class="you-id"><div id="you-name" class="you-name">You</div><div id="mic-state" class="you-sub">Mic off</div></div>
+          <div id="meter" class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div id="live-text" class="live-text empty">Your words show here as you speak.</div>
+        <div id="pause" class="pause" hidden>
+          <div class="pause-label"><span id="pause-text">Pausing</span><span>keep talking to carry on</span></div>
+          <div class="bar"><div id="pause-fill"></div></div>
+        </div>
+        <div id="stt-note" class="stt-note" role="status" hidden></div>
+        <div id="typing" class="typing" hidden>
+          <textarea id="typed" rows="6" placeholder="Type your answer. Ctrl+Enter sends it."></textarea>
+          <button type="button" id="send" class="btn marigold">Send answer</button>
+        </div>
+      </aside>
+    </div>
+
+    <p id="notice" class="notice" hidden></p>
+
+    <nav class="dock" aria-label="Call controls">
+      <button type="button" id="hold" class="dock-btn" title="Press and hold while you think">
+        <svg class="i" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg><span>Hold to think</span>
+      </button>
+      <button type="button" id="done" class="dock-btn" title="Send your answer now">
+        <svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>I am done</span>
+      </button>
+      <button type="button" id="type-toggle" class="dock-btn" aria-pressed="false" title="Type instead of speaking">
+        <svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 14h10"/></svg><span>Type</span>
+      </button>
+      <button type="button" id="voice-toggle" class="dock-btn" aria-pressed="true" title="Interviewer voice on or off">
+        <svg class="i" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zM16 9a4 4 0 0 1 0 6"/></svg><span>Voice on</span>
+      </button>
+      <button type="button" id="transcript-toggle" class="dock-btn" aria-expanded="false" aria-controls="drawer" title="Show the transcript">
+        <svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg><span>Transcript</span>
+      </button>
+      <button type="button" id="stop" class="dock-btn end-call" title="End the call">
+        <svg class="i" viewBox="0 0 24 24"><path d="M4 15c5-4.5 11-4.5 16 0l-2 2.5-3-1.4v-2.4a10 10 0 0 0-6 0v2.4L6 17.5z"/></svg><span>End call</span>
+      </button>
+    </nav>
+
+    <aside id="drawer" class="drawer" hidden>
+      <div class="drawer-head"><h2>Transcript</h2><button type="button" id="drawer-close" class="icon-btn" aria-label="Close the transcript">&times;</button></div>
+      <div id="transcript" class="transcript" aria-live="polite"></div>
+    </aside>
+
+    <dialog id="end-dialog" class="dialog">
+      <h2>End the interview?</h2>
+      <p>You can get feedback on the questions you answered so far, or save it and pick it up later.</p>
+      <div class="choices">
+        <button type="button" id="end-feedback" class="choice">
+          <strong>End and get feedback</strong><span>Stops now and scores what you answered.</span>
         </button>
-        <button id="done" class="dock-btn primary" title="Send your answer now">
-          <svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span>I am done</span>
-        </button>
-        <button id="type-toggle" class="dock-btn" aria-pressed="false" title="Type instead of speaking">
-          <svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <span>Type</span>
-        </button>
-        <button id="voice-toggle" class="dock-btn" aria-pressed="true" title="Turn the interviewer's voice on or off">
-          <svg class="i" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zM16 9a4 4 0 0 1 0 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span>Voice on</span>
-        </button>
-        <button id="stop" class="dock-btn danger" title="Save now and continue later">
-          <svg class="i" viewBox="0 0 24 24"><path d="M5 15c4.5-4 9.5-4 14 0l-2 2.5-3-1.5v-2.5a9 9 0 0 0-4 0V16l-3 1.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-          <span>End and save</span>
+        <button type="button" id="end-save" class="choice">
+          <strong>Leave and finish later</strong><span>Saves where you are. You get a code to continue.</span>
         </button>
       </div>
-    </section>
+      <div class="row end"><button type="button" class="btn ghost" data-close>Keep going</button></div>
+    </dialog>
+  </section>
 
-    <!-- 3. The debrief -->
-    <section id="end" class="end" hidden>
-      <div class="card end-head">
-        <div id="end-portrait" class="portrait small"></div>
+  <!-- 4a. Saved for later -->
+  <section id="v-saved" class="view light" hidden>
+    <div class="centered">
+      <div id="saved-portrait" class="portrait mid"></div>
+      <h1>Your interview is saved</h1>
+      <p>Pick it up any time with this code.</p>
+      <div class="code-box"><code id="saved-code"></code><button type="button" id="copy-code" class="btn ghost">Copy code</button></div>
+      <p id="saved-where" class="hint"></p>
+      <div class="row center">
+        <button type="button" id="saved-continue" class="btn primary">Continue now</button>
+        <button type="button" class="btn ghost" data-home>Back to start</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4b. Writing your feedback -->
+  <section id="v-wrap" class="view light" hidden>
+    <div class="centered">
+      <div class="ring big thinking"><div id="wrap-portrait" class="portrait"></div></div>
+      <h1 id="wrap-title">Writing your feedback</h1>
+      <ol id="wrap-steps" class="steps light-steps" aria-live="polite">
+        <li data-step="review">Reviewing your answers</li>
+        <li data-step="score">Scoring each question</li>
+        <li data-step="next">Picking what to practise next</li>
+      </ol>
+      <p class="hint">This takes a minute or two.</p>
+    </div>
+  </section>
+
+  <!-- 5. Your feedback -->
+  <section id="v-results" class="view light" hidden>
+    <header class="masthead">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Mock interviewer</div>
+      <button type="button" class="btn ghost" data-home>Start another round</button>
+    </header>
+
+    <div class="results">
+      <div class="results-head">
+        <div id="end-portrait" class="portrait mid"></div>
         <div>
-          <h1>Your debrief</h1>
-          <p id="end-summary" class="lead">Grading your answers...</p>
+          <p id="results-sub" class="muted"></p>
+          <h1 id="results-title">Your feedback</h1>
+          <p id="end-summary" class="lead"></p>
         </div>
       </div>
-      <div id="scores" class="card" hidden>
-        <h2>Scores per question</h2>
-        <p class="hint">Out of 5.</p>
-        <div id="score-table" class="score-table"></div>
-      </div>
+
+      <section id="dims" class="block" hidden>
+        <h2>How you did on each skill</h2>
+        <p class="hint">Average across the questions you answered, out of 5.</p>
+        <div id="dim-bars" class="dim-bars"></div>
+      </section>
+
+      <section id="scores" class="block" hidden>
+        <h2>Question by question</h2>
+        <div id="score-table" class="score-table" role="table"></div>
+      </section>
+
       <div class="two-col">
-        <div id="strengths" class="card" hidden><h2>What went well</h2><ul class="items"></ul></div>
-        <div id="fixes" class="card" hidden><h2>What to fix next</h2><ul class="items"></ul></div>
+        <section id="strengths" class="block" hidden><h2>What went well</h2><ul class="items"></ul></section>
+        <section id="fixes" class="block" hidden><h2>What to work on</h2><ul class="items"></ul></section>
       </div>
-      <div id="weakest" class="card" hidden><h2>Your weakest answer</h2><div class="body"></div></div>
-      <div id="timing-card" class="card" hidden>
-        <h2>How fast it felt</h2>
-        <div id="timing-stats" class="stats"></div>
-      </div>
-      <details class="card raw"><summary>Full text of the debrief</summary><pre id="debrief"></pre><pre id="timing"></pre></details>
-      <div class="row center"><button id="again" class="primary">Practise again</button></div>
-    </section>
-  </main>
+
+      <section id="weakest" class="block practise" hidden><h2>Practise this one next</h2><div class="body"></div></section>
+
+      <details class="block fold"><summary>Full transcript</summary><div id="end-transcript" class="transcript light-transcript"></div></details>
+      <details class="block fold details"><summary>Details</summary><pre id="debrief"></pre><pre id="timing"></pre><pre id="log"></pre><pre id="plan-text"></pre></details>
+
+      <div class="row center"><button type="button" class="btn primary big" data-home>Start another round</button></div>
+    </div>
+  </section>
+
   <script src="/static/turn.js"></script>
   <script src="/static/personas.js"></script>
   <script src="/static/audio.js"></script>

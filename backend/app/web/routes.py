@@ -10,6 +10,7 @@ Page to server:
   {"type": "transcribe", "audio": "...", "mime": "audio/wav", "browser_text": "...", "voiced_ms": 5200}
                                            your spoken answer: Whisper first, the browser's text as fallback
   {"type": "timing", ...}                  how long the last turn took
+  {"type": "end"}                          end the interview now and get feedback on what you answered
   {"type": "stop"}                         save and stop, like /quit
 
 Server to page:
@@ -163,6 +164,16 @@ async def _handle(link: _Link, interview: WebInterview, msg: dict[str, Any]) -> 
         if interview.session_id:
             row = timing.record(interview.session_id, msg)
             await link.send({"type": "timing_saved", "row": row})
+        return True
+
+    if kind == "end":
+        try:
+            events = await asyncio.to_thread(interview.end_early)
+        except SetupError as exc:
+            await link.send({"type": "error", "text": str(exc)})
+            return True
+        await link.send_all(events)
+        await _finish(link, interview)
         return True
 
     if kind == "stop":

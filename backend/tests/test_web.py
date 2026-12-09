@@ -221,6 +221,27 @@ def test_stop_saves_and_the_session_can_be_continued_from_another_page(world):
     assert again[-1]["kind"] == "answer"
 
 
+def test_end_stops_the_interview_now_and_grades_what_was_answered(world):
+    with TestClient(app).websocket_connect("/ws") as ws:
+        first = start(ws)
+        session_id = next(m for m in first if m["type"] == "plan")["session_id"]
+        ws.send_json({"type": "answer", "text": "My first answer."})
+        until(ws, "your_turn")
+        ws.send_json({"type": "end"})
+        got = until(ws, "debrief")
+    goodbye = [m for m in got if m["type"] == "turn"]
+    assert goodbye[-1]["kind"] == "end" and goodbye[-1]["speaker"] == "interviewer"
+    assert any(m["type"] == "finished" for m in got)
+    assert got[-1]["report"]["summary"] == DEBRIEF["summary"]
+    assert world.finished == [session_id]
+
+
+def test_end_before_a_session_says_so(world):
+    with TestClient(app).websocket_connect("/ws") as ws:
+        ws.send_json({"type": "end"})
+        assert ws.receive_json() == {"type": "error", "text": "The interview is not running."}
+
+
 def test_continuing_an_unknown_session_says_so(world):
     with TestClient(app).websocket_connect("/ws") as ws:
         ws.send_json({"type": "resume", "session_id": "no-such-session"})

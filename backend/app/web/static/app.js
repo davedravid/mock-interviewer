@@ -33,25 +33,54 @@
     queue: [], speakingText: "", voice: null,
     marks: {}, lastTurnId: null, serverMs: undefined, firstAudioSeen: false, timer: null,
     clock: { endsAt: null, startedAt: null, handle: null },
+    view: "v-setup", held: [], joined: false, planReady: false, lobbyReady: false, lobbyLoop: null, length: null,
   };
+
+  // --- pages ---------------------------------------------------------------------------------
+
+  const VIEWS = ["v-setup", "v-lobby", "v-call", "v-saved", "v-wrap", "v-results"];
+  function show(view) {
+    for (const v of VIEWS) $(v).hidden = v !== view;
+    S.view = view;
+    window.scrollTo(0, 0);
+  }
 
   // --- small page helpers ----------------------------------------------------------------
 
   function firstName(name) { return (name || "").trim().split(/\s+/)[0] || ""; }
 
+  // Every server line goes to Details. The page itself only moves the plain steps along.
+  const SETUP_STEPS = [
+    [/resume|session|practice test|setting up/i, "resume"],
+    [/research|brief|searches|company/i, "company"],
+    [/memory|planning|skills/i, "plan"],
+  ];
+  const WRAP_STEPS = [[/grading|scor/i, "score"], [/debrief|stor|suggest|practise|weakest/i, "next"]];
+
+  function step(listId, name) {
+    const items = [...$(listId).children];
+    const at = items.findIndex((li) => li.dataset.step === name);
+    if (at < 0) return;
+    items.forEach((li, i) => {
+      if (i < at) { li.classList.add("done"); li.classList.remove("active"); }
+      else if (i === at && !li.classList.contains("done")) li.classList.add("active");
+    });
+  }
+  function allDone(listId) {
+    for (const li of $(listId).children) { li.classList.add("done"); li.classList.remove("active"); }
+  }
+
   function status(text) {
     $("log").textContent += (text || "") + "\n";
     const line = (text || "").trim();
     if (!line) return;
-    const li = document.createElement("li");
-    li.textContent = line.length > 110 ? line.slice(0, 107) + "..." : line;
-    const ol = $("status");
-    ol.appendChild(li);
-    while (ol.children.length > 5) ol.firstChild.remove();
+    const map = S.view === "v-wrap" ? WRAP_STEPS : S.view === "v-lobby" && !S.planReady ? SETUP_STEPS : [];
+    for (const [re, name] of map) if (re.test(line)) step(S.view === "v-wrap" ? "wrap-steps" : "steps", name);
   }
   function notice(text) {
-    $("notice").textContent = text;
-    $("notice").hidden = !text;
+    const id = S.view === "v-lobby" ? "lobby-notice" : "notice";
+    $(id).textContent = text;
+    $(id).hidden = !text;
   }
   function micState(text, on) {
     $("mic-state").textContent = text;
@@ -60,22 +89,26 @@
   }
   // What the interviewer looks like it is doing: speaking, listening, thinking or idle.
   function ivState(state) {
-    const labels = { speaking: "Speaking", listening: "Listening", thinking: "Thinking", idle: "In the call" };
-    $("iv-ring").className = "ring " + state;
-    $("iv-state").className = "state-pill " + state;
+    const name = firstName(S.persona.name);
+    const labels = { speaking: "Speaking", listening: "Listening to you", thinking: name + " is thinking", idle: "In the call" };
+    $("iv-ring").className = "ring huge " + state;
+    $("iv-state").className = "state " + state;
     $("iv-state").textContent = labels[state] || state;
   }
   function addLine(speaker, text) {
-    const div = document.createElement("div");
-    div.className = "line " + speaker;
-    const tag = document.createElement("span");
-    tag.className = "who-tag";
-    tag.textContent = speaker === "interviewer" ? firstName(S.persona.name) : "You";
-    div.appendChild(tag);
-    div.appendChild(document.createTextNode(text));
-    $("transcript").appendChild(div);
+    const make = () => {
+      const div = document.createElement("div");
+      div.className = "line " + speaker;
+      const tag = document.createElement("span");
+      tag.className = "who-tag";
+      tag.textContent = speaker === "interviewer" ? firstName(S.persona.name) : "You";
+      div.appendChild(tag);
+      div.appendChild(document.createTextNode(text));
+      return div;
+    };
+    $("transcript").appendChild(make());
+    $("end-transcript").appendChild(make());
     $("transcript").scrollTop = $("transcript").scrollHeight;
-    return div;
   }
   function liveText(text) {
     const el = $("live-text");
@@ -88,7 +121,7 @@
     $("pause").hidden = !show;
     $("pause").classList.toggle("held", !!holding);
     $("pause-fill").style.width = Math.round((holding ? 0 : fraction) * 100) + "%";
-    $("pause-text").textContent = holding ? "Holding, take your time" : "Pausing, sends when this fills";
+    $("pause-text").textContent = holding ? "Holding, take your time" : "Sending when this fills";
   }
   // The level bars: scaled to the cutoff, so normal speech fills them and the room's noise barely shows.
   function meter(lv, cutoff) {
@@ -96,7 +129,7 @@
     const scale = [0.6, 0.85, 1, 0.85, 0.6];
     const x = cutoff ? Math.min(1, Math.sqrt(lv / (cutoff * 4))) : 0;
     for (let i = 0; i < bars.length; i++) {
-      const h = Math.max(4, Math.min(22, Math.round(4 + x * 18 * scale[i] / 0.8)));
+      const h = Math.max(4, Math.min(24, Math.round(4 + x * 20 * scale[i] / 0.8)));
       bars[i].style.height = h + "px";
     }
     $("meter").classList.toggle("loud", !!cutoff && lv > cutoff);
@@ -112,36 +145,61 @@
 
   // --- the persona -----------------------------------------------------------------------
 
+  function sample(p) {
+    if (!("speechSynthesis" in window)) return;
+    speechSynthesis.cancel();
+    const was = S.persona;
+    S.persona = p;
+    S.voice = null;
+    const name = firstName(form.elements.name.value) || "there";
+    speechSynthesis.speak(utter("Hi " + name + ", I am " + firstName(p.name) + ". I will be your interviewer today."));
+    S.persona = was;
+    S.voice = null;
+  }
+
+  function choosePersona(p) {
+    S.persona = p;
+    S.voice = null;
+    localStorage.setItem("mi_persona", p.id);
+    voiceHint();
+    renderPersonas();
+    $("personas").querySelector('[aria-checked="true"]').focus();
+  }
+
   function renderPersonas() {
     const box = $("personas");
     box.innerHTML = "";
     for (const p of P.PERSONAS) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "persona";
-      b.setAttribute("role", "radio");
-      b.setAttribute("aria-checked", String(p.id === S.persona.id));
-      b.innerHTML = '<div class="portrait">' + p.portrait + "</div><div><div class='p-name'></div><div class='p-title'></div><div class='p-blurb'></div></div>";
-      b.querySelector(".p-name").textContent = p.name;
-      b.querySelector(".p-title").textContent = p.title;
-      b.querySelector(".p-blurb").textContent = p.blurb;
-      b.addEventListener("click", () => {
-        S.persona = p;
-        S.voice = null;
-        localStorage.setItem("mi_persona", p.id);
-        voiceHint();
-        renderPersonas();
+      const card = document.createElement("div");
+      const on = p.id === S.persona.id;
+      card.className = "persona";
+      card.setAttribute("role", "radio");
+      card.setAttribute("aria-checked", String(on));
+      card.tabIndex = on ? 0 : -1;
+      card.innerHTML = '<div class="portrait">' + p.portrait + '</div><div><div class="p-name"></div><div class="p-title"></div>' +
+        '<div class="p-blurb"></div></div><button type="button" class="p-hear">Play voice</button>';
+      card.querySelector(".p-name").textContent = p.name;
+      card.querySelector(".p-title").textContent = p.title;
+      card.querySelector(".p-blurb").textContent = p.blurb;
+      card.querySelector(".p-hear").addEventListener("click", (e) => { e.stopPropagation(); sample(p); });
+      card.addEventListener("click", () => choosePersona(p));
+      card.addEventListener("keydown", (e) => {
+        const i = P.PERSONAS.indexOf(p);
+        if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); choosePersona(P.PERSONAS[(i + 1) % P.PERSONAS.length]); }
+        if (e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); choosePersona(P.PERSONAS[(i + P.PERSONAS.length - 1) % P.PERSONAS.length]); }
+        if (e.key === " " || e.key === "Enter") { e.preventDefault(); choosePersona(p); }
       });
-      box.appendChild(b);
+      box.appendChild(card);
     }
   }
 
   function showPersona() {
-    $("iv-portrait").innerHTML = S.persona.portrait;
-    $("end-portrait").innerHTML = S.persona.portrait;
+    for (const id of ["iv-portrait", "lobby-portrait", "wrap-portrait", "saved-portrait", "end-portrait"]) {
+      $(id).innerHTML = S.persona.portrait;
+    }
     $("iv-name").textContent = S.persona.name;
-    $("iv-title").textContent = S.persona.title + " · your interviewer";
     $("you-avatar").textContent = P.initials(S.you || "You");
+    $("you-name").textContent = firstName(S.you) || "You";
   }
 
   // --- the connection --------------------------------------------------------------------
@@ -152,8 +210,9 @@
     S.ws.onopen = () => send(first);
     S.ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     S.ws.onclose = () => {
-      if (S.phase !== "finished" && S.phase !== "stopped") {
-        notice("The connection closed. Your answers are saved" + (S.sessionId ? ". Continue with session id " + S.sessionId : "") + ".");
+      if (!["finished", "stopped", "ending"].includes(S.phase)) {
+        notice("The connection dropped. Your answers so far are saved" +
+          (S.sessionId ? ". Continue later with the code " + S.sessionId : "") + ".");
         stopListening();
         stopClock();
       }
@@ -161,15 +220,28 @@
   }
 
   const ROUND_NAMES = { behavioural: "Behavioural", product_sense: "Product sense", metrics_analytics: "Metrics",
-    strategy: "Strategy", execution: "Execution", experience: "Experience", screening: "Screening" };
+    strategy: "Strategy", execution: "Execution", experience: "Your experience", screening: "Screening" };
 
   function onMessage(m) {
+    // Before you join, the interviewer's first lines wait in the lobby.
+    if (!S.joined && (m.type === "turn" || (m.type === "your_turn" && m.kind !== "confirm_company"))) {
+      S.held.push(m);
+      if (m.type === "your_turn") lobbyReady();
+      return;
+    }
     switch (m.type) {
       case "status": status(m.text); break;
       case "error":
-        notice(m.text);
-        if (!S.sessionId) { $("setup").hidden = false; $("live").hidden = true; $("start").disabled = false; }
-        else if (S.phase === "sending" || S.phase === "waiting") beginAnswer();
+        if (!S.sessionId) {
+          stopLobby();
+          show("v-setup");
+          $("setup-error").textContent = m.text;
+          $("setup-error").hidden = false;
+          $("start").disabled = false;
+        } else {
+          notice(m.text);
+          if (S.phase === "sending" || S.phase === "waiting") beginAnswer();
+        }
         break;
       case "plan": onPlan(m); break;
       case "turn": onTurn(m); break;
@@ -178,10 +250,10 @@
       case "transcribe_failed":
         sttNote("error", m.reason);
         if (S.mode === "record") {
-          notice("Whisper could not transcribe that (" + m.reason + "). Type this answer instead.");
+          notice("That answer did not come through. Please type this one.");
           switchMode("type");
         } else {
-          notice("That answer could not be turned into text (" + m.reason + "). Please say it again.");
+          notice("That answer did not come through. Please say it again.");
         }
         beginAnswer();
         break;
@@ -189,33 +261,27 @@
         S.phase = "finished";
         setAnswering(false);
         stopClock();
-        afterSpeech(() => { stopListening(); ivState("thinking"); $("iv-state").textContent = "Writing your debrief"; });
+        afterSpeech(() => { stopListening(); toWrap(); });
         break;
       case "debrief": onDebrief(m); break;
       case "timing_summary": onTiming(m); break;
-      case "stopped":
-        S.phase = "stopped";
-        stopListening();
-        stopClock();
-        ivState("idle");
-        notice("Saved" + (m.synced ? " to Supabase and on this computer" : " on this computer (run sync later)") +
-          ". Continue later with session id " + m.session_id + ".");
-        break;
+      case "stopped": onStopped(m); break;
     }
   }
 
   function onPlan(m) {
     S.sessionId = m.session_id;
+    S.planReady = true;
     localStorage.setItem("mi_persona_" + m.session_id, S.persona.id);
     $("plan-text").textContent = m.text;
-    $("session-chip").textContent = "Session " + m.session_id.slice(0, 8);
-    $("session-chip").title = m.session_id;
-    $("session-chip").hidden = false;
-    status("Round ready.");
+    S.length = m.length_minutes;
+    allDone("steps");
+    step("steps", "join");
+    $("lobby-title").textContent = firstName(S.persona.name) + " is joining";
     if (m.company) {
-      $("call-title").textContent = [m.company, m.role, ROUND_NAMES[m.round_type] || m.round_type].filter(Boolean).join(" · ");
+      $("call-title").textContent = [m.company, m.role, ROUND_NAMES[m.round_type] || m.round_type].filter(Boolean).join(", ");
+      $("results-sub").textContent = $("call-title").textContent;
     }
-    startClock(m.length_minutes);
   }
 
   function onTurn(m) {
@@ -227,8 +293,6 @@
     if (S.marks.text_ready !== undefined && S.marks.reply_ready === undefined) S.marks.reply_ready = now();
     if (m.server_ms !== undefined) S.serverMs = m.server_ms;
     S.lastTurnId = m.turn_id;
-    $("prep").hidden = true;
-    $("caption").hidden = false;
     $("caption").textContent = m.text;
     addLine("interviewer", m.text);
     speak(m.text);
@@ -239,13 +303,11 @@
     if (m.server_ms !== undefined) S.serverMs = m.server_ms;
     if (m.of) {
       $("progress").hidden = false;
-      $("progress").textContent = m.kind === "closing" ? "Wrap-up" : "Question " + m.question + " of " + m.of;
+      $("progress").textContent = m.kind === "closing" ? "Wrapping up" : "Question " + m.question + " of " + m.of;
     }
     if (m.kind === "confirm_company") {
-      $("prep").hidden = true;
-      $("confirm-prompt").textContent = m.prompt;
-      $("confirm").hidden = false;
-      speak(m.prompt);
+      $("lobby-confirm-prompt").textContent = m.prompt;
+      $("lobby-confirm").hidden = false;
       return;
     }
     // Barge-in is possible from here: listening starts now, answering when the voice ends or you talk over it.
@@ -254,6 +316,68 @@
     if (S.phase === "answering") beginAnswer();
     else listen();
     if (!S.voiceOn || S.mode === "type") maybeSendTiming();
+  }
+
+  // --- the lobby ---------------------------------------------------------------------------
+
+  function lobbyReady() {
+    if (S.lobbyReady) return;
+    S.lobbyReady = true;
+    allDone("steps");
+    $("lobby-title").textContent = firstName(S.persona.name) + " is ready for you";
+    $("join").disabled = false;
+    $("join").textContent = "Join the interview";
+    $("join").focus();
+  }
+
+  // The mic check: a level bar and a word that says we can hear you.
+  async function lobbyMic() {
+    if (S.mode === "type") { $("mic-help").textContent = "You are typing your answers, so no mic is needed."; return; }
+    $("mic-help").textContent = "Stay quiet for a second while we measure the room.";
+    if (!(await openMic())) {
+      $("mic-help").textContent = "Your mic is blocked. Allow it in the address bar, or type your answers.";
+      $("lobby-type").checked = true;
+      return;
+    }
+    $("mic-help").textContent = "Now say something, like your name.";
+    let heardMs = 0;
+    let last = now();
+    const loop = () => {
+      if (S.view !== "v-lobby") return;
+      const t = now();
+      const lv = level();
+      const cut = soundLevel();
+      $("lobby-level").style.width = Math.round(Math.min(1, Math.sqrt(lv / (cut * 4))) * 100) + "%";
+      if (lv > cut) heardMs += t - last;
+      last = t;
+      if (heardMs > 400) $("mic-heard").textContent = "Sounds good. We can hear you.";
+      S.lobbyLoop = requestAnimationFrame(loop);
+    };
+    loop();
+  }
+  function stopLobby() {
+    if (S.lobbyLoop) cancelAnimationFrame(S.lobbyLoop);
+  }
+
+  function join() {
+    if (S.joined) return;
+    S.joined = true;
+    stopLobby();
+    S.voiceOn = $("lobby-voice").checked;
+    const vt = $("voice-toggle");
+    vt.setAttribute("aria-pressed", String(S.voiceOn));
+    vt.querySelector("span").textContent = S.voiceOn ? "Voice on" : "Voice off";
+    if ($("lobby-type").checked && S.mode !== "type") switchMode("type");
+    show("v-call");
+    setAnswering(false);
+    ivState("idle");
+    liveText("");
+    startClock(S.length);
+    // Speaking needs a click first in Chrome; this is that click.
+    if ("speechSynthesis" in window) speechSynthesis.getVoices();
+    const held = S.held;
+    S.held = [];
+    for (const m of held) onMessage(m);
   }
 
   // --- the clock -------------------------------------------------------------------------
@@ -349,7 +473,7 @@
       S.stream = await navigator.mediaDevices.getUserMedia(
         { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch (e) {
-      notice("The microphone is blocked or missing (" + e.name + "), so this session uses typing.");
+      notice("Your mic is blocked or missing, so this interview uses typing. Allow the mic in the address bar to talk.");
       switchMode("type");
       return false;
     }
@@ -459,10 +583,10 @@
   function onRecError(e) {
     if (e.error === "no-speech" || e.error === "aborted") return;
     if (e.error === "not-allowed" || e.error === "audio-capture") {
-      notice("The microphone is blocked (" + e.error + "), so this session uses typing.");
+      notice("Your mic is blocked, so this interview uses typing. Allow the mic in the address bar to talk.");
       switchMode("type");
     } else {
-      notice("The browser's speech recognition failed (" + e.error + "). Switching to recording with Whisper.");
+      notice("Live captions stopped working, so your words show after each answer.");
       switchMode(window.MediaRecorder ? "record" : "type");
     }
     if (S.phase === "answering") beginAnswer();
@@ -646,7 +770,7 @@
   function sttNote(fallback, reason) {
     const el = $("stt-note");
     if (!fallback) { el.hidden = true; return; }
-    el.textContent = "Browser text used: " + (reason || FALLBACK_TEXT[fallback] || fallback);
+    el.textContent = "Backup transcript used: " + (reason || FALLBACK_TEXT[fallback] || fallback);
     el.hidden = false;
     status("Answer used the browser's text (" + fallback + ").");
   }
@@ -670,7 +794,7 @@
   function submit(text) {
     S.phase = "waiting";
     S.pendingTurn = null;
-    $("confirm").hidden = true;
+    $("lobby-confirm").hidden = true;
     liveText("");
     ivState("thinking");
     send({ type: "answer", text });
@@ -696,7 +820,7 @@
     $("type-toggle").classList.toggle("toggle-on", typing);
     $("type-toggle").querySelector("span").textContent = typing ? "Speak" : "Type";
     $("typing").hidden = !typing;
-    $("live").classList.toggle("typing-mode", typing);
+    $("v-call").classList.toggle("typing-mode", typing);
     $("live-text").hidden = typing;
     if (typing) { micState("Typing", false); pauseMeter(0, false); }
     // Your turn already started while the voice talks: open the typing box now.
@@ -723,9 +847,26 @@
     });
   }
 
-  // --- the debrief -----------------------------------------------------------------------
+  // --- the ending ----------------------------------------------------------------------------
 
-  const SHORT = { structure: "Structure", depth: "Depth", impact: "Impact", ownership: "Own role", communication: "Communication" };
+  function toWrap() {
+    show("v-wrap");
+    $("wrap-title").textContent = firstName(S.persona.name) + " is writing your feedback";
+    step("wrap-steps", "review");
+  }
+
+  function onStopped(m) {
+    S.phase = "stopped";
+    stopListening();
+    stopClock();
+    show("v-saved");
+    $("saved-code").textContent = m.session_id;
+    $("saved-where").textContent = m.synced ? "Saved to your account and on this computer."
+                                            : "Saved on this computer. It reaches your account the next time it syncs.";
+    $("saved-continue").onclick = () => { location.hash = "continue=" + m.session_id; location.reload(); };
+  }
+
+  const SHORT = { structure: "Structure", depth: "Depth", impact: "Impact", ownership: "Ownership", communication: "Communication" };
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -733,36 +874,58 @@
     if (text !== undefined && text !== null) e.textContent = text;
     return e;
   }
+  function level3(v) { return v < 2.5 ? "lv-low" : v < 3.5 ? "lv-mid" : "lv-high"; }
 
   function onDebrief(m) {
-    $("live").hidden = true;
-    $("end").hidden = false;
+    allDone("wrap-steps");
+    show("v-results");
     $("debrief").textContent = m.text;
-    window.scrollTo(0, 0);
+    $("results-title").textContent = "Your feedback from " + firstName(S.persona.name);
     const r = m.report;
     if (!r) {
-      $("end-summary").textContent = m.graded ? "Graded. The full text is below."
-        : "Not graded yet. The full text below says why and how to grade it later.";
+      $("end-summary").textContent = m.graded ? "Your answers are scored. The full write-up is under Details."
+        : "Your answers are saved, but the feedback could not be written just now. Details says how to get it later.";
       return;
     }
     $("end-summary").textContent = r.summary || "";
-
     const dims = Object.keys(SHORT);
+    const graded = (r.questions || []).filter((q) => q.graded && q.scores);
+
+    if (graded.length) {
+      const box = $("dim-bars");
+      box.innerHTML = "";
+      for (const d of dims) {
+        const vals = graded.map((q) => q.scores[d]).filter((v) => typeof v === "number");
+        if (!vals.length) continue;
+        const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+        const row = el("div", "dim");
+        row.appendChild(el("div", "dim-name", SHORT[d]));
+        const track = el("div", "dim-track");
+        const fill = el("div", "dim-fill " + level3(avg));
+        fill.style.width = (avg / 5) * 100 + "%";
+        track.appendChild(fill);
+        row.appendChild(track);
+        row.appendChild(el("div", "dim-val", avg.toFixed(1)));
+        box.appendChild(row);
+      }
+      $("dims").hidden = !box.children.length;
+    }
+
     if (r.questions && r.questions.length) {
       const table = $("score-table");
       table.innerHTML = "";
       const head = el("div", "score-row head");
+      head.setAttribute("role", "row");
       head.appendChild(el("div", "", "Question"));
       for (const d of dims) head.appendChild(el("div", "", SHORT[d]));
       table.appendChild(head);
       for (const q of r.questions) {
         const row = el("div", "score-row");
-        const label = el("div", "q", "Q" + q.position);
-        label.appendChild(el("small", "", q.question_id));
-        row.appendChild(label);
+        row.setAttribute("role", "row");
+        row.appendChild(el("div", "q", "Question " + q.position));
         for (const d of dims) {
           const v = q.scores ? q.scores[d] : undefined;
-          row.appendChild(v === undefined || v === null ? el("div", "score none", q.graded ? "-" : "Skipped")
+          row.appendChild(v === undefined || v === null ? el("div", "score none", q.graded ? "–" : "Not reached")
                                                         : el("div", "score s" + v, String(v)));
         }
         table.appendChild(row);
@@ -776,7 +939,7 @@
       ul.innerHTML = "";
       for (const i of items) {
         const li = el("li");
-        li.appendChild(el("span", "tag", "Q" + i.position + " · " + i.dimension + " · " + i.score + " of 5"));
+        li.appendChild(el("span", "tag", "Question " + i.position + ", " + String(i.dimension).toLowerCase() + ", " + i.score + " of 5"));
         li.appendChild(el("div", "", i.reason));
         if (i.quote) li.appendChild(el("blockquote", "", "“" + i.quote + "”"));
         ul.appendChild(li);
@@ -790,37 +953,22 @@
       const w = r.weakest;
       const body = $("weakest").querySelector(".body");
       body.innerHTML = "";
-      body.appendChild(el("p", "", "Q" + w.position + ", " + w.average + " of 5 on average: " + (w.question || "")));
+      body.appendChild(el("p", "", "Question " + w.position + (w.question ? ": " + w.question : "")));
+      body.appendChild(el("p", "hint", "Averaged " + w.average + " out of 5."));
       if (w.story_title) {
-        body.appendChild(el("p", "", "A stronger answer, from " + w.story_why + ": " + w.story_title));
+        body.appendChild(el("p", "", "Try it with your story " + w.story_title + " (" + w.story_why + ")."));
         const ol = el("ol");
-        for (const step of w.outline || []) ol.appendChild(el("li", "", step));
+        for (const s of w.outline || []) ol.appendChild(el("li", "", s));
         body.appendChild(ol);
       } else if (w.story_why) {
-        body.appendChild(el("p", "hint", "A stronger answer: " + w.story_why + "."));
+        body.appendChild(el("p", "", "A stronger answer: " + w.story_why + "."));
       }
       $("weakest").hidden = false;
     }
   }
 
-  const GAP_LABELS = { total: "You stop to first sound", reply: "Reply from the server", wait: "Pause before sending",
-    to_text: "Speech to text", to_audio: "Reply to voice" };
-
   function onTiming(m) {
     $("timing").textContent = (m.lines || []).join("\n");
-    const s = m.summary || {};
-    const box = $("timing-stats");
-    box.innerHTML = "";
-    for (const k of Object.keys(GAP_LABELS)) {
-      const g = s[k];
-      if (!g || g.median === undefined || g.median === null) continue;
-      const card = el("div", "stat");
-      card.appendChild(el("div", "k", GAP_LABELS[k]));
-      card.appendChild(el("div", "v", (g.median / 1000).toFixed(1) + " s"));
-      card.appendChild(el("div", "s", "median over " + g.turns + " turns"));
-      box.appendChild(card);
-    }
-    $("timing-card").hidden = !box.children.length;
   }
 
   // --- the controls ----------------------------------------------------------------------
@@ -829,36 +977,55 @@
   const form = $("setup-form");
   for (const k of REMEMBER) {
     const v = localStorage.getItem("mi_" + k);
-    if (v) form.elements[k].value = v;
+    if (v && form.elements[k]) form.elements[k].value = v;
   }
   renderPersonas();
+  voiceHint();
 
-  $("preview-voice").addEventListener("click", () => {
-    if (!("speechSynthesis" in window)) return;
-    speechSynthesis.cancel();
-    S.voice = null;
-    const name = firstName(form.elements.name.value) || "there";
-    speechSynthesis.speak(utter("Hi " + name + ", I am " + firstName(S.persona.name) + ". I will be your interviewer today."));
+  form.elements.resume.addEventListener("change", () => {
+    const f = form.elements.resume.files[0];
+    $("drop").classList.toggle("has-file", !!f);
+    $("drop-text").textContent = f ? f.name : "Add a PDF, TXT or MD file so questions can use your experience";
   });
 
-  function goLive() {
+  function goLobby(resuming) {
     S.you = form.elements.name.value || S.you;
+    S.held = [];
+    S.joined = false;
     showPersona();
-    $("setup").hidden = true;
-    $("live").hidden = false;
+    show("v-lobby");
     notice("");
-    setAnswering(false);
-    ivState("thinking");
-    $("iv-state").textContent = "Preparing your round";
+    $("join").disabled = true;
+    $("join").textContent = "Preparing your questions";
+    if (resuming) {
+      $("lobby-title").textContent = "Picking up where you left off";
+      allDone("steps");
+      step("steps", "join");
+      S.planReady = true;
+    } else {
+      $("lobby-title").textContent = "Getting your interview ready";
+      step("steps", "resume");
+    }
     if (!SR) switchMode(window.MediaRecorder && navigator.mediaDevices ? "record" : "type");
-    if (!SR) notice(S.mode === "record" ? "This browser has no speech recognition, so answers are recorded and sent to Whisper."
-                                        : "This browser cannot use the mic here, so this session uses typing.");
-    // Speaking needs a click first in Chrome; this is that click.
-    if ("speechSynthesis" in window) speechSynthesis.getVoices();
+    if (S.mode === "type") $("lobby-type").checked = true;
+    lobbyMic();
   }
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const missing = [];
+    for (const k of ["name", "company", "role", "seniority"]) {
+      const input = form.elements[k];
+      const empty = !input.value.trim();
+      input.setAttribute("aria-invalid", String(empty));
+      if (empty) missing.push(input.closest("label").firstChild.textContent.trim().toLowerCase());
+    }
+    if (missing.length) {
+      $("setup-error").textContent = "Add your " + missing.join(", ").replace(/, ([^,]*)$/, " and $1") + " to start.";
+      $("setup-error").hidden = false;
+      return;
+    }
+    $("setup-error").hidden = true;
     $("start").disabled = true;
     const fd = new FormData(form);
     for (const k of REMEMBER) localStorage.setItem("mi_" + k, fd.get(k) || "");
@@ -868,19 +1035,44 @@
     data.interviewer = firstName(S.persona.name);
     const file = form.elements.resume.files[0];
     if (file) data.resume = { name: file.name, data: await toBase64(file) };
-    goLive();
+    goLobby(false);
     connect({ type: "start", form: data });
   });
 
-  $("resume-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const id = new FormData(e.target).get("session_id").trim();
-    if (!id) return;
+  function resumeSession(id) {
     S.sessionId = id;
     S.resumed = true;
     S.persona = P.byId(localStorage.getItem("mi_persona_" + id) || S.persona.id);
-    goLive();
+    goLobby(true);
     connect({ type: "resume", session_id: id });
+  }
+
+  $("show-continue").addEventListener("click", () => $("continue-dialog").showModal());
+  $("resume-form").addEventListener("submit", (e) => {
+    const id = new FormData(e.target).get("session_id").trim();
+    if (!id) { e.preventDefault(); return; }
+    resumeSession(id);
+  });
+  for (const b of document.querySelectorAll("[data-close]")) b.addEventListener("click", () => b.closest("dialog").close());
+  for (const b of document.querySelectorAll("[data-home]")) {
+    b.addEventListener("click", () => { location.hash = ""; location.reload(); });
+  }
+
+  $("join").addEventListener("click", join);
+  $("lobby-cancel").addEventListener("click", () => {
+    if (S.sessionId) send({ type: "stop" });
+    location.hash = "";
+    location.reload();
+  });
+  $("lobby-type").addEventListener("change", (e) => {
+    if (e.target.checked) $("mic-help").textContent = "You are typing your answers, so no mic is needed.";
+  });
+  $("lobby-confirm").addEventListener("click", (e) => {
+    const answer = e.target.dataset && e.target.dataset.answer;
+    if (!answer || !S.pendingTurn) return;
+    $("lobby-confirm").hidden = true;
+    submit(answer);
+    S.phase = "idle";
   });
 
   $("done").addEventListener("click", () => {
@@ -900,7 +1092,7 @@
     S.holding = false;
     hold.classList.remove("held");
     S.lastActivity = now(); // the pause clock starts again when you let go
-    if (S.phase === "answering") micState(S.mode === "speech" ? "Listening" : "Recording", true);
+    if (S.phase === "answering") micState("Listening", true);
   };
   hold.addEventListener("pointerdown", holdOn);
   hold.addEventListener("pointerup", holdOff);
@@ -921,6 +1113,14 @@
     if (!S.voiceOn) stopSpeaking();
   });
 
+  function drawer(open) {
+    $("drawer").hidden = !open;
+    $("transcript-toggle").setAttribute("aria-expanded", String(open));
+    if (open) $("drawer-close").focus();
+  }
+  $("transcript-toggle").addEventListener("click", () => drawer($("drawer").hidden));
+  $("drawer-close").addEventListener("click", () => { drawer(false); $("transcript-toggle").focus(); });
+
   function sendTyped() {
     const text = $("typed").value; // whole, never trimmed to a length
     if (!text.trim() || !S.pendingTurn) return;
@@ -935,30 +1135,38 @@
   $("send").addEventListener("click", sendTyped);
   $("typed").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.ctrlKey) sendTyped(); });
 
-  $("confirm").addEventListener("click", (e) => {
-    const answer = e.target.dataset && e.target.dataset.answer;
-    if (!answer || !S.pendingTurn) return;
+  // End call: a choice between feedback now and finishing later.
+  $("stop").addEventListener("click", () => $("end-dialog").showModal());
+  $("end-feedback").addEventListener("click", () => {
+    $("end-dialog").close();
+    S.phase = "ending";
     stopSpeaking();
-    submit(answer);
+    stopListening();
+    stopClock();
+    toWrap();
+    send({ type: "end" });
   });
-
-  $("stop").addEventListener("click", () => {
+  $("end-save").addEventListener("click", () => {
+    $("end-dialog").close();
     stopSpeaking();
     stopListening();
     send({ type: "stop" });
   });
+  $("copy-code").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("saved-code").textContent);
+      $("copy-code").textContent = "Copied";
+    } catch (e) { /* the code is on screen to copy by hand */ }
+  });
 
-  for (const tab of document.querySelectorAll(".tab")) {
-    tab.addEventListener("click", () => {
-      for (const t of document.querySelectorAll(".tab")) t.classList.toggle("active", t === tab);
-      $("transcript").hidden = tab.dataset.tab !== "transcript";
-      $("plan-text").hidden = tab.dataset.tab !== "plan";
-      $("log").hidden = tab.dataset.tab !== "log";
-    });
-  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("drawer").hidden) drawer(false);
+  });
 
-  $("again").addEventListener("click", () => location.reload());
+  const hashed = /continue=([\w-]+)/.exec(location.hash);
+  if (hashed) resumeSession(hashed[1]);
+  else show("v-setup");
 
   // For the page tests and for poking at it in the console.
-  window.__mi = { S, endTurn, switchMode, onMessage };
+  window.__mi = { S, endTurn, switchMode, onMessage, show, join };
 })();
