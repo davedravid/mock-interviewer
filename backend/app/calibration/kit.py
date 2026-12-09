@@ -153,7 +153,9 @@ def export(items: list[dict[str, Any]], folder: Path = KIT_DIR, sheets: int = JU
 # --- reading filled sheets back -----------------------------------------------------------------------
 
 
-def _read_rows(path: Path) -> list[dict[str, str]]:
+def _read_rows(path: Path, columns: list[str] = SHEET_COLUMNS,
+               required: list[str] | None = None) -> list[dict[str, str]]:
+    """Rows of a CSV saved by Excel or anything else, keyed by our column names."""
     raw = path.read_bytes()
     for enc in ("utf-8-sig", "cp1252"):
         try:
@@ -169,10 +171,10 @@ def _read_rows(path: Path) -> list[dict[str, str]]:
     if not reader.fieldnames:
         raise KitError(f"{path.name}: the file is empty")
     fields = {f.strip().lower(): f for f in reader.fieldnames if f}
-    missing = [c for c in SHEET_COLUMNS[:-1] if c not in fields]
+    missing = [c for c in (required if required is not None else columns[:-1]) if c not in fields]
     if missing:
         raise KitError(f"{path.name}: missing columns {', '.join(missing)} (keep the header row as it was)")
-    return [{c: (row.get(fields[c]) or "").strip() if c in fields else "" for c in SHEET_COLUMNS} for row in reader]
+    return [{c: (row.get(fields[c]) or "").strip() if c in fields else "" for c in columns} for row in reader]
 
 
 def _score(value: str) -> int | None:

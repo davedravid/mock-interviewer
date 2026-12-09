@@ -86,7 +86,7 @@ def test_all_failing_raises_clear_error():
 
 
 def test_every_role_is_defined():
-    assert set(models.ROLES) == {"interviewer", "planner", "triage", "grader", "second_grader", "embedder"}
+    assert set(models.ROLES) == {"interviewer", "planner", "triage", "grader", "second_grader", "eval_judge", "embedder"}
 
 
 def test_no_model_names_outside_models_py():

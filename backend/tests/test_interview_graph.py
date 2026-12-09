@@ -485,18 +485,14 @@ TWO_ASK_LINES = [
 ]
 
 
-# Known gaps, kept for the Phase 3 follow-up eval instead of more word rules.
-# The 3 Dec live run let this one through: the second ask is "and the" plus a noun.
+# Known gaps word matching misses. The 3 Dec live run let this one through: the
+# second ask is "and the" plus a noun. The step 3.3 judge check covers it now
+# (it caught it on 9 Dec), so it is no longer an expected-failure test here.
+# tests/test_evals.py checks the eval cases still hold every line in this list.
 KNOWN_GAP_TWO_ASKS = [
     "Can you give a concrete example of how you would handle multilingual query variations and the "
     "trade-offs you would consider?",
 ]
-
-
-@pytest.mark.xfail(strict=True, reason="known gap: word matching misses it; judged by the Phase 3 follow-up eval")
-@pytest.mark.parametrize("line", KNOWN_GAP_TWO_ASKS)
-def test_known_gap_two_asks_not_caught_by_word_matching(line):
-    assert say.two_asks(line)
 
 
 @pytest.mark.parametrize("line", TWO_ASK_LINES)

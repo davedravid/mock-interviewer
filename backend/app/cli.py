@@ -17,6 +17,8 @@
     uv run python -m app.cli contest <session id>
     uv run python -m app.cli calibration build
     uv run python -m app.cli calibration import docs\\calibration\\scores_judge1.csv
+    uv run python -m app.cli evals run
+    uv run python -m app.cli evals compare
     uv run python -m app.cli sync
     uv run python -m app.cli delete-my-data
     uv run python -m app.cli stories build --resume C:\\path\\cv.pdf
@@ -864,6 +866,146 @@ def cmd_calibration_status(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- evals (step 3.3) ----------------------------------------------------------------------
+
+
+def _eval_chats():
+    """The real models for an eval run. Tests swap this for fakes."""
+    from app.models import get_chat
+
+    return {"triage": lambda: get_chat("triage", json_mode=True), "interviewer": lambda: get_chat("interviewer"),
+            "judge": lambda: get_chat("eval_judge", json_mode=True), "grader": lambda: get_chat("grader", json_mode=True)}
+
+
+def cmd_evals_run(args: argparse.Namespace) -> int:
+    """Run the evals against the real models, save the run, print a summary and compare with the last run."""
+    from datetime import datetime, timezone
+
+    from app.evals import runner
+    from app.storage.supabase_store import StoreError
+
+    parts = [args.only] if args.only else list(runner.PARTS)
+    chats = _eval_chats()
+    previous = runner.list_runs()
+    run = runner.new_run(parts)
+
+    def progress(label):
+        print(f"  {label}", end="\r", flush=True)
+
+    with runner.no_tracing():
+        if "triage" in parts:
+            print("Triage: 40 answers...")
+            run["parts"]["triage"] = runner.run_triage(chats["triage"], progress=progress)
+        if "follow_up" in parts:
+            print("Follow-ups: 20 answers, each judged...")
+            run["parts"]["follow_up"] = runner.run_follow_up(chats["interviewer"], chats["judge"], progress=progress)
+        if "judge_check" in parts:
+            print("Judge check: 8 fixed lines...")
+            run["parts"]["judge_check"] = runner.run_judge_check(chats["judge"], progress=progress)
+        if "contests" in parts:
+            print("Contested scores...")
+            try:
+                store, user_id = _store_and_user()
+                run["parts"]["contests"] = runner.run_contests(store, user_id, chats["grader"], progress=progress)
+            except StoreError as exc:
+                print(f"  Skipped, cannot read Supabase: {exc}.")
+    run["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    path = runner.save_run(run)
+    print()
+    print(runner.summary_text(run))
+    print(f"Saved: {path}")
+    spot = runner.write_spotcheck(run)
+    if spot:
+        print(f"Spot check: mark the 5 follow-ups in {spot} (yes or no in both your_ columns), then run:")
+        print(f"  uv run python -m app.cli evals spotcheck {spot}")
+    if previous:
+        text, blocked = runner.compare(runner.load_run(previous[-1]), run)
+        print()
+        print(text)
+        return 3 if blocked else 0
+    return 0
+
+
+def cmd_evals_runs(args: argparse.Namespace) -> int:
+    from app.evals import runner
+
+    ids = runner.list_runs()
+    if not ids:
+        print("No eval runs yet. Run:  uv run python -m app.cli evals run")
+        return 0
+    for run_id in ids:
+        run = runner.load_run(run_id)
+        sc = ", ".join(f"{runner.PART_NAMES[k].split(' (')[0]} {runner._fmt(v)}" for k, v in runner.scores(run).items())
+        print(f"  {run_id}  {sc}")
+    return 0
+
+
+def cmd_evals_show(args: argparse.Namespace) -> int:
+    from app.evals import runner
+
+    ids = runner.list_runs()
+    run_id = args.run_id or (ids[-1] if ids else None)
+    try:
+        run = runner.load_run(run_id) if run_id else None
+    except FileNotFoundError as exc:
+        print(f"{exc}.")
+        return 2
+    if run is None:
+        print("No eval runs yet.")
+        return 0
+    print(runner.summary_text(run))
+    if run.get("spot_check"):
+        sc = run["spot_check"]
+        print(f"  Spot check: you agreed with the judge on {sc['agreed']} of {sc['marks']} marks ({runner._fmt(sc['agreement'])})")
+    return 0
+
+
+def cmd_evals_compare(args: argparse.Namespace) -> int:
+    """Before and after. With no ids, the last two runs."""
+    from app.evals import runner
+
+    ids = runner.list_runs()
+    if args.before and args.after:
+        pair = [args.before, args.after]
+    elif len(ids) >= 2:
+        pair = ids[-2:]
+    else:
+        print("Need two eval runs to compare.")
+        return 2
+    try:
+        a, b = (runner.load_run(i) for i in pair)
+    except FileNotFoundError as exc:
+        print(f"{exc}.")
+        return 2
+    text, blocked = runner.compare(a, b)
+    print(text)
+    return 3 if blocked else 0
+
+
+def cmd_evals_spotcheck(args: argparse.Namespace) -> int:
+    """Read your hand marks back in and show how often you agree with the judge."""
+    from app.evals import runner
+
+    path = Path(args.file)
+    try:
+        run_id = runner.spotcheck_run_id(path)
+        run = runner.load_run(run_id)
+        result = runner.read_spotcheck(path, run)
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"Not read: {exc}.")
+        return 2
+    run["spot_check"] = result
+    runner.save_run(run)
+    print(f"You agreed with the judge on {result['agreed']} of {result['marks']} marks "
+          f"({runner._fmt(result['agreement'])}). Saved to run {run_id}.")
+    for i in result["items"]:
+        diff = [w for w, a, b in (("gap", i["you_targets_gap"], i["judge_targets_gap"]),
+                                   ("one ask", i["you_one_ask"], i["judge_one_ask"])) if a != b]
+        if diff:
+            print(f"  {i['id']}: you and the judge differ on {' and '.join(diff)}")
+    return 0
+
+
 # --- story bank -----------------------------------------------------------------------------
 
 
@@ -1139,6 +1281,23 @@ def main(argv: list[str] | None = None) -> int:
     ci.add_argument("--judge", default=None, help="Judge name, if the sheet has none")
     ci.set_defaults(func=cmd_calibration_import)
     cal_sub.add_parser("status", help="Who has scored what").set_defaults(func=cmd_calibration_status)
+
+    ev = sub.add_parser("evals", help="Evals for triage, follow-ups and contested scores (step 3.3)")
+    ev_sub = ev.add_subparsers(dest="evals_command", required=True)
+    er = ev_sub.add_parser("run", help="Run the evals on the real models, save and compare with the last run")
+    er.add_argument("--only", choices=["triage", "follow_up", "judge_check", "contests"], default=None)
+    er.set_defaults(func=cmd_evals_run)
+    ev_sub.add_parser("runs", help="List saved eval runs with their scores").set_defaults(func=cmd_evals_runs)
+    es = ev_sub.add_parser("show", help="Show one run (default the last)")
+    es.add_argument("run_id", nargs="?", default=None)
+    es.set_defaults(func=cmd_evals_show)
+    ec = ev_sub.add_parser("compare", help="Compare two runs (default the last two)")
+    ec.add_argument("before", nargs="?", default=None)
+    ec.add_argument("after", nargs="?", default=None)
+    ec.set_defaults(func=cmd_evals_compare)
+    esp = ev_sub.add_parser("spotcheck", help="Read your hand marks for a run's 5 follow-ups")
+    esp.add_argument("file")
+    esp.set_defaults(func=cmd_evals_spotcheck)
 
     mt = sub.add_parser("mark-test", help="Mark a past session as a practice test (left out of skills and memory)")
     mt.add_argument("session_id")

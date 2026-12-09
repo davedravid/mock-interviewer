@@ -113,6 +113,13 @@ CHAT_ROLES: dict[str, list[Choice]] = {
         Choice("openrouter", OPENROUTER_NEMOTRON),
         Choice("gemini", GEMINI_FLASH),
     ],
+    # Judges the interviewer's follow-ups in the step 3.3 eval. Never the
+    # interviewer's own Groq model, so it is not marking its own work.
+    "eval_judge": [
+        Choice("gemini", GEMINI_FLASH),
+        Choice("openrouter", OPENROUTER_NEMOTRON),
+        Choice("groq", GROQ_FAST),
+    ],
 }
 
 EMBEDDER = Choice("ollama", OLLAMA_EMBED)  # one model, no fallback

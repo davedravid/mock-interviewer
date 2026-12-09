@@ -14,3 +14,6 @@ supabase/.temp/
 # Rebuild them any time with: calibration export
 docs/calibration/*.csv
 docs/calibration/answers.md
+
+# Eval spot check sheets: rebuilt by every evals run
+docs/evals/*.csv
