@@ -97,7 +97,7 @@ def test_stories_that_break_a_rule_are_dropped(bad, reason):
 
 
 def test_numbers_from_the_job_heading_are_allowed():
-    s = story("Streamly team", ["R2"], action="Led a team of 12 engineers, 2 designers and 4 QA.", result="Since 2025 at Streamly.")
+    s = story("Streamly team", ["R2"], action="Led a team of 12 engineers, 2 designers and 4 QA.", result="Since 2024 at Streamly.")
     stories, notes, _ = extract([s])
     assert stories and notes == []
 
