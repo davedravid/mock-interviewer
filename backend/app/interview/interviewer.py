@@ -123,11 +123,17 @@ _SECOND_ASK = re.compile(
     r"\band\s+(?:also\s+|then\s+)?(?:how|what|why|which|when|where|who|whether|explain|describe|walk|tell|"
     r"share|give|outline|list|discuss)\b", re.IGNORECASE)
 TWO_ASKS = "it asked two things at once; ask exactly one thing"
+# A bare "and why" at the very end asks for the reason behind the same answer,
+# not a second question: "what would you cut first and why?" (eval run 9 Dec:
+# it threw out "...which customers are likely to switch and why?" twice).
+_TRAILING_WHY = re.compile(r"[\s,]+and\s+why\s*\??\s*$", re.IGNORECASE)
 
 
 def two_asks(text: str) -> bool:
     """True when a follow-up asks more than one thing."""
-    return text.count("?") > 1 or bool(_SECOND_ASK.search(text))
+    if text.count("?") > 1:
+        return True
+    return bool(_SECOND_ASK.search(_TRAILING_WHY.sub("?", text)))
 
 
 def guard_problem(text: str, *, single_ask: bool = False) -> str | None:

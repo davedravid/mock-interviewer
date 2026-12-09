@@ -505,12 +505,25 @@ def test_a_follow_up_with_two_asks_is_caught(line):
     "What would you change first for buyers who mix Hindi and English?",
     "How would you know the new spell correction made results better?",
     "How would you balance speed and quality for the agents?",
+    # a trailing "and why" asks for the reason, not a second thing (eval run 9 Dec)
+    "What specific data would you collect and analyze to determine which customers are likely to switch and why?",
+    "What would you cut first, and why?",
+    "Which metric would you pick and why",
     say.FALLBACK_FOLLOW_UP,
     say.FALLBACK_RESUME_FOLLOW_UP,
 ])
 def test_a_single_ask_follow_up_passes(line):
     assert not say.two_asks(line)
     assert say.guard_problem(line, single_ask=True) is None
+
+
+@pytest.mark.parametrize("line", [
+    "What would you cut first, and why would the team agree to it?",
+    "Which segment would you pick and why does it matter more than the others?",
+    "What would you cut? And why?",
+])
+def test_a_why_that_starts_a_second_question_is_still_two_asks(line):
+    assert say.two_asks(line)
 
 
 def test_a_two_ask_follow_up_is_retried_once_then_the_single_ask_is_used():
