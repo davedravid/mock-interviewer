@@ -87,7 +87,8 @@ async def _finish(link: _Link, interview: WebInterview) -> None:
         lines.append(f"Finishing the session failed ({type(exc).__name__}). It is saved; grade it later with: "
                      f"uv run python -m app.cli grade {interview.session_id}")
         graded = False
-    await link.send({"type": "debrief", "text": "\n".join(lines).strip("\n"), "graded": graded})
+    await link.send({"type": "debrief", "text": "\n".join(lines).strip("\n"), "graded": graded,
+                     "report": getattr(interview, "report", None)})
     rows = timing.load(interview.session_id)
     await link.send({"type": "timing_summary", "lines": timing.summary_lines(rows), "summary": timing.summary(rows)})
 

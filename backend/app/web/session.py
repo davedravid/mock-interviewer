@@ -122,8 +122,12 @@ class WebInterview:
         values = self.values()
         out: list[dict[str, Any]] = []
         if values.get("plan") and not self.plan_sent:
+            plan = values["plan"]
             out.append({"type": "plan", "session_id": self.session_id,
-                        "text": format_plan(RoundPlan.model_validate(values["plan"]))})
+                        "text": format_plan(RoundPlan.model_validate(plan)),
+                        "company": plan.get("company"), "role": plan.get("role"),
+                        "round_type": plan.get("round_type"), "length_minutes": plan.get("length_minutes"),
+                        "questions": len(plan.get("questions") or [])})
             self.plan_sent = True
         for turn in values.get("transcript", [])[self.sent:]:
             out.append({"type": "turn", "speaker": turn["speaker"], "kind": turn["kind"], "text": turn["text"],
@@ -132,8 +136,11 @@ class WebInterview:
         if self.payload is None:
             out.append({"type": "finished", "session_id": self.session_id})
         else:
+            total = len((values.get("plan") or {}).get("questions") or [])
             out.append({"type": "your_turn", "kind": self.payload.get("type", "answer"),
-                        "prompt": self.payload.get("prompt", "")})
+                        "prompt": self.payload.get("prompt", ""),
+                        "question": min(int(values.get("q_index") or 0) + 1, total) if total else None,
+                        "of": total or None})
         return out
 
     def _save(self) -> None:
@@ -192,7 +199,40 @@ class WebInterview:
         return synced
 
     def finish(self, say: Say) -> bool:
-        return self.finish_fn(self.values(), self.saver, say=say)
+        self.report = None
+
+        def keep(debrief, grades):
+            self.report = report(debrief, grades)
+
+        return self.finish_fn(self.values(), self.saver, say=say, on_graded=keep)
+
+
+def report(debrief: dict[str, Any], grades: dict[str, Any] | None) -> dict[str, Any]:
+    """The debrief as data, so the page can draw score cards. Same facts as format_debrief."""
+    from app.grading.debrief import DIMENSIONS
+
+    def item(i: dict[str, Any]) -> dict[str, Any]:
+        return {"position": i.get("position"), "dimension": DIMENSIONS.get(i.get("dimension"), i.get("dimension")),
+                "score": i.get("score"), "reason": i.get("reason"), "quote": i.get("quote")}
+
+    questions = []
+    for q in (grades or {}).get("questions", []):
+        scores = {d: s.get("score") for d, s in (q.get("scores") or {}).items()}
+        questions.append({"position": q.get("position"), "question_id": q.get("question_id"),
+                          "graded": q.get("status") == "graded", "scores": scores})
+    w = debrief.get("weakest") or None
+    return {
+        "summary": debrief.get("summary"),
+        "dimensions": dict(DIMENSIONS),
+        "questions": questions,
+        "strengths": [item(i) for i in debrief.get("strengths") or []],
+        "fixes": [item(i) for i in debrief.get("fixes") or []],
+        "weakest": w and {"position": w.get("position"), "average": w.get("average"), "question": w.get("bank_text"),
+                          "story_title": w.get("story_title"), "story_why": w.get("story_why"),
+                          "outline": w.get("outline") or []},
+        "suggestions_line": debrief.get("suggestions_line"),
+        "graded_by": debrief.get("graded_by"),
+    }
 
 
 def timed(fn: Callable[[], Any]) -> tuple[Any, float]:

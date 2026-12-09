@@ -1,6 +1,6 @@
 """Phase 4: the voice page's server side, over a real WebSocket with fake models. Costs nothing.
 
-The browser parts (speech, silence rules, barge-in) are tested in tests/js/turn.test.js,
+The browser parts (speech, silence rules, barge-in) are tested in tests/js (turn.test.js, personas.test.js),
 run by test_turn_rules_in_node below.
 """
 
@@ -35,6 +35,16 @@ class FakeSaver:
         return Path("local.json"), self.synced
 
 
+DEBRIEF = {"summary": "Clear answers, thin on numbers.",
+           "strengths": [{"position": 1, "dimension": "structure", "score": 4, "reason": "Clear order.",
+                          "quote": "First I would", "turn_id": "t004"}],
+           "fixes": [{"position": 2, "dimension": "impact", "score": 2, "reason": "No numbers.", "quote": None}],
+           "weakest": {"position": 2, "average": 2.4, "bank_text": "Tell me about a launch.", "story_why": "no story fits"},
+           "suggestions_line": "No new stories.", "graded_by": "fake", "graded_at": "2026-12-09T10:00:00"}
+GRADES = {"questions": [{"position": 1, "question_id": "bh-01", "status": "graded",
+                         "scores": {"structure": {"score": 4}, "impact": {"score": 3}}}]}
+
+
 class World:
     """One fake world shared by every connection, so a session can be continued."""
 
@@ -55,8 +65,10 @@ class World:
             say("Research skipped in the test.")
             return None
 
-        def finish(values, saver, say):
+        def finish(values, saver, say, on_graded=None):
             self.finished.append(values["session_id"])
+            if on_graded:
+                on_graded(DEBRIEF, GRADES)
             say("Session summary for the test.")
             say("Debrief for the test.")
             return True
@@ -96,7 +108,7 @@ def test_the_page_and_its_scripts_are_served():
     client = TestClient(app)
     page = client.get("/")
     assert page.status_code == 200 and "/static/app.js" in page.text and "/static/turn.js" in page.text
-    for name in ("app.js", "turn.js", "style.css"):
+    for name in ("app.js", "turn.js", "personas.js", "style.css"):
         assert client.get(f"/static/{name}").status_code == 200
     assert client.get("/health").json() == {"status": "ok", "phase": 4}
 
@@ -113,7 +125,10 @@ def test_a_whole_session_runs_the_graph_like_the_cli_and_ends_with_the_debrief(w
         turns = [m for m in first if m["type"] == "turn"]
         assert [t["kind"] for t in turns] == ["intro", "ask"]
         assert first[-1]["kind"] == "answer"
-        session_id = next(m for m in first if m["type"] == "plan")["session_id"]
+        plan = next(m for m in first if m["type"] == "plan")
+        session_id = plan["session_id"]
+        assert plan["questions"] >= 1 and plan["company"] and plan["length_minutes"]
+        assert first[-1]["question"] == 1 and first[-1]["of"] == plan["questions"]
 
         for n in range(6):
             ws.send_json({"type": "answer", "text": f"Answer {n} with a user, a metric and a trade-off."})
@@ -301,7 +316,8 @@ def test_finish_session_writes_through_say_not_print(capsys, monkeypatch):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node is not installed")
-def test_turn_rules_in_node():
-    tests = Path(__file__).resolve().parent / "js" / "turn.test.js"
-    r = subprocess.run(["node", "--test", str(tests)], capture_output=True, text=True, timeout=60)
+def test_turn_rules_and_personas_in_node():
+    folder = Path(__file__).resolve().parent / "js"
+    tests = [str(folder / "turn.test.js"), str(folder / "personas.test.js")]
+    r = subprocess.run(["node", "--test", *tests], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr

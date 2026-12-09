@@ -4,33 +4,45 @@
 (function () {
   "use strict";
   const T = window.Turn;
+  const P = window.Personas;
   const $ = (id) => document.getElementById(id);
   const now = () => performance.now();
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const TICK_MS = 100;
-  const LEVEL_THRESHOLD = 0.02; // mic loudness that counts as sound (0 to 1)
+  const LEVEL_THRESHOLD = 0.02; // mic loudness that counts as sound (0 to 1), above the room's own noise
   const BARGE_LEVEL_MS = 400;   // sound this long while the interviewer talks counts as you (recording mode)
 
   const S = {
     ws: null,
     sessionId: null,
+    persona: P.byId(localStorage.getItem("mi_persona")),
+    you: localStorage.getItem("mi_name") || "",
     mode: "speech",        // "speech" (browser), "record" (Whisper) or "type"
-    phase: "idle",         // idle | answering | sending | waiting | speaking | finished
+    phase: "idle",         // idle | answering | sending | waiting | speaking | finished | stopped
     pendingTurn: null,     // the your_turn message we owe an answer to
+    voiceOn: true,
     rec: null, recOn: false, resultsBase: 0, results: [],
-    stream: null, analyser: null, levelBuf: null, lastSound: 0, loudSince: 0,
+    stream: null, analyser: null, levelBuf: null, loudSince: 0, floor: 0.01,
     recorder: null, chunks: [],
     holding: false, lastActivity: 0, heardSomething: false,
     queue: [], speakingText: "", voice: null,
     marks: {}, lastTurnId: null, serverMs: undefined, firstAudioSeen: false, timer: null,
+    clock: { endsAt: null, startedAt: null, handle: null },
   };
 
   // --- small page helpers ----------------------------------------------------------------
 
+  function firstName(name) { return (name || "").trim().split(/\s+/)[0] || ""; }
+
   function status(text) {
-    const el = $("status");
-    el.textContent += (el.textContent ? "\n" : "") + text;
-    el.scrollTop = el.scrollHeight;
+    $("log").textContent += (text || "") + "\n";
+    const line = (text || "").trim();
+    if (!line) return;
+    const li = document.createElement("li");
+    li.textContent = line.length > 110 ? line.slice(0, 107) + "..." : line;
+    const ol = $("status");
+    ol.appendChild(li);
+    while (ol.children.length > 5) ol.firstChild.remove();
   }
   function notice(text) {
     $("notice").textContent = text;
@@ -39,22 +51,47 @@
   function micState(text, on) {
     $("mic-state").textContent = text;
     $("mic-state").classList.toggle("on", !!on);
+    $("meter").classList.toggle("on", !!on);
+  }
+  // What the interviewer looks like it is doing: speaking, listening, thinking or idle.
+  function ivState(state) {
+    const labels = { speaking: "Speaking", listening: "Listening", thinking: "Thinking", idle: "In the call" };
+    $("iv-ring").className = "ring " + state;
+    $("iv-state").className = "state-pill " + state;
+    $("iv-state").textContent = labels[state] || state;
   }
   function addLine(speaker, text) {
     const div = document.createElement("div");
     div.className = "line " + speaker;
-    div.innerHTML = "<b>" + (speaker === "interviewer" ? "Interviewer" : "You") + "</b>";
+    const tag = document.createElement("span");
+    tag.className = "who-tag";
+    tag.textContent = speaker === "interviewer" ? firstName(S.persona.name) : "You";
+    div.appendChild(tag);
     div.appendChild(document.createTextNode(text));
     $("transcript").appendChild(div);
-    div.scrollIntoView({ block: "end" });
+    $("transcript").scrollTop = $("transcript").scrollHeight;
     return div;
   }
-  function liveLine(text) {
-    let el = $("live-line");
-    if (!text) { if (el) el.remove(); return; }
-    if (!el) { el = addLine("candidate", ""); el.id = "live-line"; el.classList.add("live"); }
-    el.lastChild.textContent = text;
-    el.scrollIntoView({ block: "end" });
+  function liveText(text) {
+    const el = $("live-text");
+    el.classList.toggle("empty", !text);
+    el.textContent = text || (S.mode === "type" ? "Type your answer below." : "Your words show here as you speak.");
+    el.scrollTop = el.scrollHeight;
+  }
+  function pauseMeter(fraction, holding) {
+    const show = S.phase === "answering" && S.mode !== "type" && (fraction > 0.04 || holding);
+    $("pause").hidden = !show;
+    $("pause").classList.toggle("held", !!holding);
+    $("pause-fill").style.width = Math.round((holding ? 0 : fraction) * 100) + "%";
+    $("pause-text").textContent = holding ? "Holding, take your time" : "Pausing, sends when this fills";
+  }
+  function meter(lv) {
+    const bars = $("meter").children;
+    const scale = [0.6, 0.85, 1, 0.85, 0.6];
+    for (let i = 0; i < bars.length; i++) {
+      const h = Math.max(4, Math.min(22, Math.round(4 + lv * 420 * scale[i])));
+      bars[i].style.height = h + "px";
+    }
   }
   function send(msg) {
     if (S.ws && S.ws.readyState === WebSocket.OPEN) S.ws.send(JSON.stringify(msg));
@@ -63,6 +100,39 @@
     $("done").disabled = !on || S.mode === "type";
     $("hold").disabled = !on || S.mode === "type";
     $("send").disabled = !on;
+  }
+
+  // --- the persona -----------------------------------------------------------------------
+
+  function renderPersonas() {
+    const box = $("personas");
+    box.innerHTML = "";
+    for (const p of P.PERSONAS) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "persona";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(p.id === S.persona.id));
+      b.innerHTML = '<div class="portrait">' + p.portrait + "</div><div><div class='p-name'></div><div class='p-title'></div><div class='p-blurb'></div></div>";
+      b.querySelector(".p-name").textContent = p.name;
+      b.querySelector(".p-title").textContent = p.title;
+      b.querySelector(".p-blurb").textContent = p.blurb;
+      b.addEventListener("click", () => {
+        S.persona = p;
+        S.voice = null;
+        localStorage.setItem("mi_persona", p.id);
+        renderPersonas();
+      });
+      box.appendChild(b);
+    }
+  }
+
+  function showPersona() {
+    $("iv-portrait").innerHTML = S.persona.portrait;
+    $("end-portrait").innerHTML = S.persona.portrait;
+    $("iv-name").textContent = S.persona.name;
+    $("iv-title").textContent = S.persona.title + " · your interviewer";
+    $("you-avatar").textContent = P.initials(S.you || "You");
   }
 
   // --- the connection --------------------------------------------------------------------
@@ -74,11 +144,15 @@
     S.ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     S.ws.onclose = () => {
       if (S.phase !== "finished" && S.phase !== "stopped") {
-        notice("The connection closed. Your answers are saved" + (S.sessionId ? "; continue with session id " + S.sessionId : "") + ".");
+        notice("The connection closed. Your answers are saved" + (S.sessionId ? ". Continue with session id " + S.sessionId : "") + ".");
         stopListening();
+        stopClock();
       }
     };
   }
+
+  const ROUND_NAMES = { behavioural: "Behavioural", product_sense: "Product sense", metrics_analytics: "Metrics",
+    strategy: "Strategy", execution: "Execution", experience: "Experience", screening: "Screening" };
 
   function onMessage(m) {
     switch (m.type) {
@@ -88,12 +162,7 @@
         if (!S.sessionId) { $("setup").hidden = false; $("live").hidden = true; $("start").disabled = false; }
         else if (S.phase === "sending" || S.phase === "waiting") beginAnswer();
         break;
-      case "plan":
-        S.sessionId = m.session_id;
-        $("plan").hidden = false;
-        $("plan").querySelector("pre").textContent = m.text;
-        status("Session " + m.session_id);
-        break;
+      case "plan": onPlan(m); break;
       case "turn": onTurn(m); break;
       case "your_turn": onYourTurn(m); break;
       case "transcript": onWhisperText(m.text); break;
@@ -105,34 +174,48 @@
       case "finished":
         S.phase = "finished";
         setAnswering(false);
-        afterSpeech(() => stopListening());
+        stopClock();
+        afterSpeech(() => { stopListening(); ivState("thinking"); $("iv-state").textContent = "Writing your debrief"; });
         break;
-      case "debrief":
-        $("end").hidden = false;
-        $("debrief").textContent = m.text;
-        break;
-      case "timing_summary":
-        $("timing").textContent = m.lines.join("\n");
-        $("end").scrollIntoView();
-        break;
+      case "debrief": onDebrief(m); break;
+      case "timing_summary": onTiming(m); break;
       case "stopped":
         S.phase = "stopped";
         stopListening();
-        notice("Saved" + (m.synced ? " to Supabase and locally" : " locally (run sync later)") +
+        stopClock();
+        ivState("idle");
+        notice("Saved" + (m.synced ? " to Supabase and on this computer" : " on this computer (run sync later)") +
           ". Continue later with session id " + m.session_id + ".");
         break;
     }
   }
 
+  function onPlan(m) {
+    S.sessionId = m.session_id;
+    localStorage.setItem("mi_persona_" + m.session_id, S.persona.id);
+    $("plan-text").textContent = m.text;
+    $("session-chip").textContent = "Session " + m.session_id.slice(0, 8);
+    $("session-chip").title = m.session_id;
+    $("session-chip").hidden = false;
+    status("Round ready.");
+    if (m.company) {
+      $("call-title").textContent = [m.company, m.role, ROUND_NAMES[m.round_type] || m.round_type].filter(Boolean).join(" · ");
+    }
+    startClock(m.length_minutes);
+  }
+
   function onTurn(m) {
     if (m.speaker === "candidate") {
-      liveLine("");
+      liveText("");
       addLine("candidate", m.text);
       return;
     }
     if (S.marks.text_ready !== undefined && S.marks.reply_ready === undefined) S.marks.reply_ready = now();
     if (m.server_ms !== undefined) S.serverMs = m.server_ms;
     S.lastTurnId = m.turn_id;
+    $("prep").hidden = true;
+    $("caption").hidden = false;
+    $("caption").textContent = m.text;
     addLine("interviewer", m.text);
     speak(m.text);
   }
@@ -140,41 +223,72 @@
   function onYourTurn(m) {
     S.pendingTurn = m;
     if (m.server_ms !== undefined) S.serverMs = m.server_ms;
+    if (m.of) {
+      $("progress").hidden = false;
+      $("progress").textContent = m.kind === "closing" ? "Wrap-up" : "Question " + m.question + " of " + m.of;
+    }
     if (m.kind === "confirm_company") {
+      $("prep").hidden = true;
       $("confirm-prompt").textContent = m.prompt;
       $("confirm").hidden = false;
       speak(m.prompt);
       return;
     }
     // Barge-in is possible from here: listening starts now, answering when the voice ends or you talk over it.
-    S.phase = S.queue.length || speechSynthesis.speaking ? "speaking" : "answering";
+    // Typing: the box opens at once, the voice can keep talking (sending stops it).
+    S.phase = S.mode !== "type" && (S.queue.length || speechSynthesis.speaking) ? "speaking" : "answering";
     if (S.phase === "answering") beginAnswer();
     else listen();
-    if (!$("voice-on").checked || S.mode === "type") maybeSendTiming();
+    if (!S.voiceOn || S.mode === "type") maybeSendTiming();
+  }
+
+  // --- the clock -------------------------------------------------------------------------
+
+  function fmt(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+  function startClock(minutes) {
+    if (S.clock.handle) return;
+    if (minutes && !S.resumed) S.clock.endsAt = Date.now() + minutes * 60000;
+    else S.clock.startedAt = Date.now();
+    $("clock").hidden = false;
+    const draw = () => {
+      $("clock").textContent = S.clock.endsAt
+        ? (S.clock.endsAt > Date.now() ? fmt(S.clock.endsAt - Date.now()) + " left" : "Over time")
+        : fmt(Date.now() - S.clock.startedAt) + " since you rejoined";
+    };
+    draw();
+    S.clock.handle = setInterval(draw, 1000);
+  }
+  function stopClock() {
+    if (S.clock.handle) clearInterval(S.clock.handle);
+    S.clock.handle = null;
+    $("clock").hidden = true;
   }
 
   // --- text to speech --------------------------------------------------------------------
 
   function pickVoice() {
-    const voices = speechSynthesis.getVoices();
-    const pref = ["en-IN", "en-GB", "en-US"];
-    for (const lang of pref) {
-      const natural = voices.find((v) => v.lang === lang && /natural|online/i.test(v.name));
-      if (natural) return natural;
-      const any = voices.find((v) => v.lang === lang);
-      if (any) return any;
-    }
-    return voices.find((v) => /^en/i.test(v.lang)) || null;
+    return P.voiceFor(S.persona, speechSynthesis.getVoices());
+  }
+  if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => { S.voice = null; };
+
+  function utter(text) {
+    const u = new SpeechSynthesisUtterance(text);
+    S.voice = S.voice || pickVoice();
+    if (S.voice) { u.voice = S.voice; u.lang = S.voice.lang; } else u.lang = "en-IN";
+    u.rate = S.persona.voice.rate;
+    u.pitch = S.persona.voice.pitch;
+    return u;
   }
 
   function speak(text) {
-    if (!$("voice-on").checked || !("speechSynthesis" in window)) return;
-    S.voice = S.voice || pickVoice();
+    if (!S.voiceOn || !("speechSynthesis" in window)) { ivState(S.phase === "answering" ? "listening" : "idle"); return; }
     S.speakingText = text;
+    ivState("speaking");
     for (const sentence of T.splitSentences(text)) {
-      const u = new SpeechSynthesisUtterance(sentence);
-      if (S.voice) { u.voice = S.voice; u.lang = S.voice.lang; } else u.lang = "en-IN";
-      u.rate = 1.02;
+      const u = utter(sentence);
       u.onstart = () => {
         if (!S.firstAudioSeen && S.marks.reply_ready !== undefined) {
           S.firstAudioSeen = true;
@@ -204,6 +318,7 @@
   }
   function onSpeechDone() {
     S.speakingText = "";
+    if (S.phase !== "finished") ivState(S.phase === "answering" ? "listening" : "idle");
     while (afterSpeechCallbacks.length) afterSpeechCallbacks.shift()();
     if (S.phase === "speaking" && S.pendingTurn && S.pendingTurn.kind !== "confirm_company") beginAnswer();
   }
@@ -247,6 +362,8 @@
       S.rec.onerror = onRecError;
       S.rec.onend = () => {
         S.recOn = false;
+        // What was heard so far in this answer stays; the new session's results start after it.
+        S.carried = heardText();
         S.results = [];
         S.resultsBase = 0;
         // Chrome stops on its own after a while; keep it going while the interview needs it.
@@ -269,8 +386,8 @@
   }
 
   function heardText() {
-    let text = "";
-    for (let i = S.resultsBase; i < S.results.length; i++) text += S.results[i] + " ";
+    let text = S.carried || "";
+    for (let i = S.resultsBase; i < S.results.length; i++) text += " " + S.results[i];
     return text.replace(/\s+/g, " ").trim();
   }
 
@@ -278,6 +395,7 @@
     for (let i = e.resultIndex; i < e.results.length; i++) S.results[i] = e.results[i][0].transcript;
     S.results.length = e.results.length;
     if (S.phase === "speaking") {
+      S.carried = "";
       const heard = heardText();
       if (T.isBargeIn(heard, S.speakingText)) {
         stopSpeaking();
@@ -287,6 +405,7 @@
         S.phase = "answering";
         setAnswering(true);
         micState("Listening", true);
+        ivState("listening");
       } else {
         S.resultsBase = S.results.length; // the interviewer's own voice: ignore it
       }
@@ -296,7 +415,7 @@
     S.lastActivity = now();
     S.marks.speech_end = S.lastActivity;
     S.heardSomething = true;
-    liveLine(heardText());
+    liveText(heardText());
   }
 
   async function listen() {
@@ -315,17 +434,20 @@
   }
 
   async function beginAnswer() {
-    if (!S.pendingTurn || S.phase === "finished") return;
+    if (!S.pendingTurn || S.phase === "finished" || S.phase === "stopped") return;
     S.phase = "answering";
     startAnswerClock();
     setAnswering(true);
+    ivState("listening");
     if (S.mode === "type") {
       micState("Typing", false);
+      liveText("");
       $("typed").focus();
       return;
     }
     if (!(await openMic())) { beginAnswer(); return; }
     if (S.mode === "speech") {
+      S.carried = "";
       S.resultsBase = S.results.length;
       startRecognition();
     } else {
@@ -344,26 +466,35 @@
 
   function tick() {
     const t = now();
-    const loud = level() > LEVEL_THRESHOLD;
-    if (S.mode === "record") {
-      if (S.phase === "speaking") {
-        // You talking over the interviewer: sustained sound, not a blip.
-        if (loud) { S.loudSince = S.loudSince || t; } else S.loudSince = 0;
-        if (S.loudSince && t - S.loudSince > BARGE_LEVEL_MS) {
-          S.loudSince = 0;
-          stopSpeaking();
-          status("You started talking, so the interviewer stopped.");
-          beginAnswer();
-        }
-        return;
+    const lv = level();
+    // The room's own noise: follows quiet moments down at once and creeps up slowly.
+    S.floor = Math.min(lv, S.floor + 0.0002);
+    const loud = lv > Math.max(LEVEL_THRESHOLD, S.floor * 3);
+    meter(S.phase === "answering" ? lv : 0);
+
+    if (S.mode === "record" && S.phase === "speaking") {
+      // You talking over the interviewer: sustained sound, not a blip.
+      if (loud) { S.loudSince = S.loudSince || t; } else S.loudSince = 0;
+      if (S.loudSince && t - S.loudSince > BARGE_LEVEL_MS) {
+        S.loudSince = 0;
+        stopSpeaking();
+        status("You started talking, so the interviewer stopped.");
+        beginAnswer();
       }
-      if (S.phase === "answering" && loud) { S.lastActivity = t; S.marks.speech_end = t; S.heardSomething = true; }
+      return;
     }
-    if (S.phase !== "answering" || S.mode === "type") return;
+    if (S.phase !== "answering" || S.mode === "type") { pauseMeter(0, false); return; }
+    // Any sound counts as still talking: an "umm" or a breath keeps your turn open.
+    if (loud) {
+      S.lastActivity = t;
+      S.marks.speech_end = t;
+      if (S.mode === "record") S.heardSomething = true;
+    }
     const text = S.mode === "speech" ? heardText() : null;
-    if (T.shouldEndTurn({ text, silentForMs: t - S.lastActivity, holding: S.holding, heardSomething: S.heardSomething })) {
-      endTurn();
-    }
+    const silentForMs = t - S.lastActivity;
+    const heard = S.mode === "speech" ? !!text : S.heardSomething;
+    pauseMeter(heard ? T.pauseProgress({ text, silentForMs, holding: S.holding }) : 0, S.holding && heard);
+    if (T.shouldEndTurn({ text, silentForMs, holding: S.holding, heardSomething: S.heardSomething })) endTurn();
   }
 
   function endTurn() {
@@ -371,19 +502,22 @@
     S.marks.turn_end = now();
     if (S.marks.speech_end === undefined) S.marks.speech_end = S.marks.turn_end;
     setAnswering(false);
-    micState("Thinking...", false);
+    pauseMeter(0, false);
+    micState("Sent", false);
     if (S.mode === "speech") {
       const text = heardText();
+      S.carried = "";
       S.resultsBase = S.results.length;
       if (!text) { S.phase = "answering"; beginAnswer(); return; }
       S.marks.text_ready = now();
       submit(text);
     } else if (S.mode === "record") {
       S.phase = "sending";
+      ivState("thinking");
       S.recorder.onstop = async () => {
         const blob = new Blob(S.chunks, { type: S.recorder.mimeType || "audio/webm" });
         const b64 = await toBase64(blob);
-        liveLine("(transcribing...)");
+        liveText("Turning your answer into text...");
         send({ type: "transcribe", audio: b64, mime: blob.type });
       };
       S.recorder.stop();
@@ -392,7 +526,7 @@
 
   function onWhisperText(text) {
     S.marks.text_ready = now();
-    if (!text) { liveLine(""); notice("Whisper heard nothing. Try again."); beginAnswer(); return; }
+    if (!text) { liveText(""); notice("Whisper heard nothing. Try again."); beginAnswer(); return; }
     submit(text);
   }
 
@@ -400,7 +534,8 @@
     S.phase = "waiting";
     S.pendingTurn = null;
     $("confirm").hidden = true;
-    liveLine(text);
+    liveText("");
+    ivState("thinking");
     send({ type: "answer", text });
   }
 
@@ -409,6 +544,8 @@
     if (S.rec && S.recOn) { try { S.rec.abort(); } catch (e) { /* ignore */ } }
     if (S.recorder && S.recorder.state === "recording") S.recorder.stop();
     micState("Mic off", false);
+    meter(0);
+    pauseMeter(0, false);
     setAnswering(false);
   }
 
@@ -416,9 +553,16 @@
     if (S.mode === mode) return;
     if (S.mode === "speech" && S.rec && S.recOn) { try { S.rec.abort(); } catch (e) { /* ignore */ } }
     S.mode = mode;
-    $("type-mode").checked = mode === "type";
-    $("typing").hidden = mode !== "type";
-    if (mode === "type") micState("Typing", false);
+    const typing = mode === "type";
+    $("type-toggle").setAttribute("aria-pressed", String(typing));
+    $("type-toggle").classList.toggle("toggle-on", typing);
+    $("type-toggle").querySelector("span").textContent = typing ? "Speak" : "Type";
+    $("typing").hidden = !typing;
+    $("live").classList.toggle("typing-mode", typing);
+    $("live-text").hidden = typing;
+    if (typing) { micState("Typing", false); pauseMeter(0, false); }
+    // Your turn already started while the voice talks: open the typing box now.
+    if (typing && S.pendingTurn && S.phase === "speaking" && S.pendingTurn.kind !== "confirm_company") beginAnswer();
   }
 
   // --- timing ----------------------------------------------------------------------------
@@ -426,7 +570,7 @@
   function maybeSendTiming() {
     const g = T.gaps(S.marks);
     if (g.reply === undefined || S.marks.sent_timing) return;
-    if ($("voice-on").checked && S.mode !== "type" && S.marks.first_audio === undefined) return;
+    if (S.voiceOn && S.mode !== "type" && S.marks.first_audio === undefined) return;
     S.marks.sent_timing = true;
     send({ type: "timing", ...g, server: S.serverMs, turn_id: S.lastTurnId, mode: S.mode });
   }
@@ -440,6 +584,106 @@
     });
   }
 
+  // --- the debrief -----------------------------------------------------------------------
+
+  const SHORT = { structure: "Structure", depth: "Depth", impact: "Impact", ownership: "Own role", communication: "Communication" };
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+
+  function onDebrief(m) {
+    $("live").hidden = true;
+    $("end").hidden = false;
+    $("debrief").textContent = m.text;
+    window.scrollTo(0, 0);
+    const r = m.report;
+    if (!r) {
+      $("end-summary").textContent = m.graded ? "Graded. The full text is below."
+        : "Not graded yet. The full text below says why and how to grade it later.";
+      return;
+    }
+    $("end-summary").textContent = r.summary || "";
+
+    const dims = Object.keys(SHORT);
+    if (r.questions && r.questions.length) {
+      const table = $("score-table");
+      table.innerHTML = "";
+      const head = el("div", "score-row head");
+      head.appendChild(el("div", "", "Question"));
+      for (const d of dims) head.appendChild(el("div", "", SHORT[d]));
+      table.appendChild(head);
+      for (const q of r.questions) {
+        const row = el("div", "score-row");
+        const label = el("div", "q", "Q" + q.position);
+        label.appendChild(el("small", "", q.question_id));
+        row.appendChild(label);
+        for (const d of dims) {
+          const v = q.scores ? q.scores[d] : undefined;
+          row.appendChild(v === undefined || v === null ? el("div", "score none", q.graded ? "-" : "Skipped")
+                                                        : el("div", "score s" + v, String(v)));
+        }
+        table.appendChild(row);
+      }
+      $("scores").hidden = false;
+    }
+
+    const fill = (id, items) => {
+      if (!items || !items.length) return;
+      const ul = $(id).querySelector("ul");
+      ul.innerHTML = "";
+      for (const i of items) {
+        const li = el("li");
+        li.appendChild(el("span", "tag", "Q" + i.position + " · " + i.dimension + " · " + i.score + " of 5"));
+        li.appendChild(el("div", "", i.reason));
+        if (i.quote) li.appendChild(el("blockquote", "", "“" + i.quote + "”"));
+        ul.appendChild(li);
+      }
+      $(id).hidden = false;
+    };
+    fill("strengths", r.strengths);
+    fill("fixes", r.fixes);
+
+    if (r.weakest) {
+      const w = r.weakest;
+      const body = $("weakest").querySelector(".body");
+      body.innerHTML = "";
+      body.appendChild(el("p", "", "Q" + w.position + ", " + w.average + " of 5 on average: " + (w.question || "")));
+      if (w.story_title) {
+        body.appendChild(el("p", "", "A stronger answer, from " + w.story_why + ": " + w.story_title));
+        const ol = el("ol");
+        for (const step of w.outline || []) ol.appendChild(el("li", "", step));
+        body.appendChild(ol);
+      } else if (w.story_why) {
+        body.appendChild(el("p", "hint", "A stronger answer: " + w.story_why + "."));
+      }
+      $("weakest").hidden = false;
+    }
+  }
+
+  const GAP_LABELS = { total: "You stop to first sound", reply: "Reply from the server", wait: "Pause before sending",
+    to_text: "Speech to text", to_audio: "Reply to voice" };
+
+  function onTiming(m) {
+    $("timing").textContent = (m.lines || []).join("\n");
+    const s = m.summary || {};
+    const box = $("timing-stats");
+    box.innerHTML = "";
+    for (const k of Object.keys(GAP_LABELS)) {
+      const g = s[k];
+      if (!g || g.median === undefined || g.median === null) continue;
+      const card = el("div", "stat");
+      card.appendChild(el("div", "k", GAP_LABELS[k]));
+      card.appendChild(el("div", "v", (g.median / 1000).toFixed(1) + " s"));
+      card.appendChild(el("div", "s", "median over " + g.turns + " turns"));
+      box.appendChild(card);
+    }
+    $("timing-card").hidden = !box.children.length;
+  }
+
   // --- the controls ----------------------------------------------------------------------
 
   const REMEMBER = ["name", "company", "role", "seniority", "round", "minutes"];
@@ -448,11 +692,25 @@
     const v = localStorage.getItem("mi_" + k);
     if (v) form.elements[k].value = v;
   }
+  renderPersonas();
+
+  $("preview-voice").addEventListener("click", () => {
+    if (!("speechSynthesis" in window)) return;
+    speechSynthesis.cancel();
+    S.voice = null;
+    const name = firstName(form.elements.name.value) || "there";
+    speechSynthesis.speak(utter("Hi " + name + ", I am " + firstName(S.persona.name) + ". I will be your interviewer today."));
+  });
 
   function goLive() {
+    S.you = form.elements.name.value || S.you;
+    showPersona();
     $("setup").hidden = true;
     $("live").hidden = false;
     notice("");
+    setAnswering(false);
+    ivState("thinking");
+    $("iv-state").textContent = "Preparing your round";
     if (!SR) switchMode(window.MediaRecorder && navigator.mediaDevices ? "record" : "type");
     if (!SR) notice(S.mode === "record" ? "This browser has no speech recognition, so answers are recorded and sent to Whisper."
                                         : "This browser cannot use the mic here, so this session uses typing.");
@@ -479,6 +737,8 @@
     const id = new FormData(e.target).get("session_id").trim();
     if (!id) return;
     S.sessionId = id;
+    S.resumed = true;
+    S.persona = P.byId(localStorage.getItem("mi_persona_" + id) || S.persona.id);
     goLive();
     connect({ type: "resume", session_id: id });
   });
@@ -489,12 +749,17 @@
   });
 
   const hold = $("hold");
-  const holdOn = (e) => { e.preventDefault(); S.holding = true; hold.classList.add("held"); micState("Thinking (held)", true); };
+  const holdOn = (e) => {
+    e.preventDefault();
+    S.holding = true;
+    hold.classList.add("held");
+    if (S.phase === "answering") micState("Holding, take your time", true);
+  };
   const holdOff = () => {
     if (!S.holding) return;
     S.holding = false;
     hold.classList.remove("held");
-    S.lastActivity = now(); // the silence clock starts again when you let go
+    S.lastActivity = now(); // the pause clock starts again when you let go
     if (S.phase === "answering") micState(S.mode === "speech" ? "Listening" : "Recording", true);
   };
   hold.addEventListener("pointerdown", holdOn);
@@ -503,10 +768,17 @@
   hold.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") holdOn(e); });
   hold.addEventListener("keyup", holdOff);
 
-  $("type-mode").addEventListener("change", (e) => {
-    const typing = e.target.checked;
-    switchMode(typing ? "type" : SR ? "speech" : "record");
+  $("type-toggle").addEventListener("click", () => {
+    switchMode(S.mode === "type" ? (SR ? "speech" : "record") : "type");
     if (S.phase === "answering") beginAnswer();
+  });
+
+  $("voice-toggle").addEventListener("click", (e) => {
+    S.voiceOn = !S.voiceOn;
+    const b = e.currentTarget;
+    b.setAttribute("aria-pressed", String(S.voiceOn));
+    b.querySelector("span").textContent = S.voiceOn ? "Voice on" : "Voice off";
+    if (!S.voiceOn) stopSpeaking();
   });
 
   function sendTyped() {
@@ -517,6 +789,7 @@
     S.firstAudioSeen = false;
     $("typed").value = "";
     setAnswering(false);
+    stopSpeaking();
     submit(text);
   }
   $("send").addEventListener("click", sendTyped);
@@ -535,8 +808,17 @@
     send({ type: "stop" });
   });
 
-  $("voice-on").addEventListener("change", (e) => { if (!e.target.checked) stopSpeaking(); });
+  for (const tab of document.querySelectorAll(".tab")) {
+    tab.addEventListener("click", () => {
+      for (const t of document.querySelectorAll(".tab")) t.classList.toggle("active", t === tab);
+      $("transcript").hidden = tab.dataset.tab !== "transcript";
+      $("plan-text").hidden = tab.dataset.tab !== "plan";
+      $("log").hidden = tab.dataset.tab !== "log";
+    });
+  }
+
+  $("again").addEventListener("click", () => location.reload());
 
   // For the page tests and for poking at it in the console.
-  window.__mi = { S, endTurn, switchMode };
+  window.__mi = { S, endTurn, switchMode, onMessage };
 })();

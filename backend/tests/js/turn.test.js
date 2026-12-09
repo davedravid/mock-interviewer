@@ -6,16 +6,17 @@ const T = require(path.join(__dirname, "..", "..", "app", "web", "static", "turn
 
 const FINISHED = "I would start with the drivers because their churn is twice the riders churn.";
 
-test("1.5 seconds of silence ends a finished-sounding answer", () => {
-  assert.equal(T.shouldEndTurn({ text: FINISHED, silentForMs: 1400 }), false);
-  assert.equal(T.shouldEndTurn({ text: FINISHED, silentForMs: 1500 }), true);
+test("3 seconds of silence ends a finished-sounding answer, a 2 second pause does not", () => {
+  assert.equal(T.shouldEndTurn({ text: FINISHED, silentForMs: 1000 }), false);
+  assert.equal(T.shouldEndTurn({ text: FINISHED, silentForMs: 2900 }), false);
+  assert.equal(T.shouldEndTurn({ text: FINISHED, silentForMs: 3000 }), true);
 });
 
 test("a pause after an unfinished word does not cut you off", () => {
   const midSentence = "I would start with the drivers because their churn is high and";
   assert.equal(T.silenceNeeded(midSentence), T.LONG_SILENCE_MS);
-  assert.equal(T.shouldEndTurn({ text: midSentence, silentForMs: 2000 }), false);
-  assert.equal(T.shouldEndTurn({ text: midSentence, silentForMs: 3000 }), true);
+  assert.equal(T.shouldEndTurn({ text: midSentence, silentForMs: 4000 }), false);
+  assert.equal(T.shouldEndTurn({ text: midSentence, silentForMs: 5000 }), true);
   for (const tail of ["so", "because", "um", "the", "uh"]) {
     assert.equal(T.silenceNeeded(`We looked at the numbers for each city and then ${tail}`), T.LONG_SILENCE_MS, tail);
   }
@@ -24,7 +25,7 @@ test("a pause after an unfinished word does not cut you off", () => {
 
 test("a very short start gets the longer wait", () => {
   assert.equal(T.silenceNeeded("Okay so first"), T.LONG_SILENCE_MS);
-  assert.equal(T.shouldEndTurn({ text: "Hmm, let me think.", silentForMs: 2000 }), false);
+  assert.equal(T.shouldEndTurn({ text: "Hmm, let me think.", silentForMs: 4000 }), false);
 });
 
 test("silence before you say anything never ends the turn", () => {
@@ -36,9 +37,16 @@ test("holding to think stops the clock", () => {
   assert.equal(T.shouldEndTurn({ text: FINISHED, silentForMs: 30000, holding: true }), false);
 });
 
-test("recording for Whisper uses sound, with a 2 second wait", () => {
-  assert.equal(T.shouldEndTurn({ text: null, silentForMs: 1900, heardSomething: true }), false);
-  assert.equal(T.shouldEndTurn({ text: null, silentForMs: 2000, heardSomething: true }), true);
+test("recording for Whisper uses sound, with a 3.5 second wait", () => {
+  assert.equal(T.shouldEndTurn({ text: null, silentForMs: 3400, heardSomething: true }), false);
+  assert.equal(T.shouldEndTurn({ text: null, silentForMs: 3500, heardSomething: true }), true);
+});
+
+test("the pause meter fills with the quiet and is empty while holding or before you speak", () => {
+  assert.equal(T.pauseProgress({ text: FINISHED, silentForMs: 1500 }), 0.5);
+  assert.equal(T.pauseProgress({ text: FINISHED, silentForMs: 9000 }), 1);
+  assert.equal(T.pauseProgress({ text: FINISHED, silentForMs: 1500, holding: true }), 0);
+  assert.equal(T.pauseProgress({ text: "", silentForMs: 1500 }), 0);
 });
 
 test("replies are spoken sentence by sentence, tiny pieces joined on", () => {

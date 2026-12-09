@@ -272,7 +272,7 @@ def _make_saver():
     return SessionSaver(factory, user_id)
 
 
-def finish_session(values: dict, saver, say=print) -> bool:
+def finish_session(values: dict, saver, say=print, on_graded=None) -> bool:
     """The end of a finished interview, the same for the CLI and the web page.
 
     Saves it, adds story suggestions, prints the summary and, once it is in
@@ -297,7 +297,7 @@ def finish_session(values: dict, saver, say=print) -> bool:
     say("  Supabase: saved" if synced else "  Supabase: not saved yet. Run:  uv run python -m app.cli sync")
     if synced:
         say("\nGrading your answers (one call per question)...")
-        return _grade_and_show(values, suggestions, why_not, say=say) == 0
+        return _grade_and_show(values, suggestions, why_not, say=say, on_graded=on_graded) == 0
     say(f"  Grading waits until it is in Supabase. After sync run:  uv run python -m app.cli grade {session_id}")
     return False
 
@@ -643,7 +643,7 @@ def cmd_memory(args: argparse.Namespace) -> int:
 
 
 def _grade_and_show(values: dict, suggestions: list | None = None, why_not: str | None = None,
-                    suggestions_known: bool = True, say=print) -> int:
+                    suggestions_known: bool = True, say=print, on_graded=None) -> int:
     """Grade a session, save scores and debrief, print the debrief and refresh skills."""
     from app.grading.debrief import format_debrief
     from app.grading.grader import GradeFailed
@@ -667,6 +667,8 @@ def _grade_and_show(values: dict, suggestions: list | None = None, why_not: str 
     except StoreError as exc:
         say(f"  Grades not saved: {exc}. Try later with:  uv run python -m app.cli grade {values['session_id']}")
         return 1
+    if on_graded:
+        on_graded(debrief, grades)
     say()
     say(format_debrief(debrief, grades))
     test = bool((values.get("setup") or {}).get("practice_test") or values.get("is_test"))

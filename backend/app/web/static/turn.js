@@ -3,9 +3,11 @@
 (function (root) {
   "use strict";
 
-  const SILENCE_MS = 1500;       // a finished-sounding answer ends after this much quiet
-  const LONG_SILENCE_MS = 3000;  // ...but an unfinished one, or a very short one, gets this long
-  const NO_TEXT_SILENCE_MS = 2000; // recording for Whisper: no text to judge yet
+  // Real conversations have pauses of 2 to 3 seconds mid-answer, so the waits are generous.
+  // Any sound from the mic (an "umm", a breath) resets the clock in app.js.
+  const SILENCE_MS = 3000;       // a finished-sounding answer ends after this much quiet
+  const LONG_SILENCE_MS = 5000;  // ...but an unfinished one, or a very short one, gets this long
+  const NO_TEXT_SILENCE_MS = 3500; // recording for Whisper: no text to judge yet
   const MIN_WORDS = 8;
   // Words people pause after mid-sentence: "we cut scope because ... "
   const TRAILING = new Set([
@@ -37,6 +39,13 @@
       return false;
     }
     return silentForMs >= silenceNeeded(text);
+  }
+
+  // How full the pause meter is: 0 while you talk, 1 when the turn ends.
+  function pauseProgress({ text, silentForMs, holding }) {
+    if (holding || silentForMs <= 0) return 0;
+    if (text !== null && text !== undefined && !words(text).length) return 0;
+    return Math.min(1, silentForMs / silenceNeeded(text));
   }
 
   // Sentence by sentence, so the first one plays while the rest wait.
@@ -79,7 +88,7 @@
     return out;
   }
 
-  const api = { SILENCE_MS, LONG_SILENCE_MS, NO_TEXT_SILENCE_MS, MIN_WORDS, silenceNeeded, shouldEndTurn,
+  const api = { SILENCE_MS, LONG_SILENCE_MS, NO_TEXT_SILENCE_MS, MIN_WORDS, silenceNeeded, shouldEndTurn, pauseProgress,
     splitSentences, isBargeIn, gaps, words };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Turn = api;
