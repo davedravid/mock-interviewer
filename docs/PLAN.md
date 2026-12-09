@@ -87,7 +87,8 @@ This file is the single source of truth for the plan. At the end of every step, 
 | LangSmith trace limit: the test suite used 4,864 of the 5,000 free traces in 22 runs on 3 Dec (one fake session id, "sess-1", had 1,650). Tests now lock tracing off four ways and fail if anything tries to reach LangSmith; real CLI runs are still traced. Grading is one `grade_session` trace per session with only the session id as input | Done; 1090 tests pass. Limit resets 1 Jan 2027, 00:00 UTC | d63ef18 |
 | 3.2 part 1 Human calibration kit: 20 answers (9 of yours from all 3 sessions, practice tests included, plus 11 written at set quality levels), `answers.csv` and `answers.md` for judges, a one-page guide, 3 blank score sheets, `calibration build`, `export`, `import` and `status`. New `calibration_answers` (with the hidden key) and `human_scores` tables (migration approved). Steps 3.2 and 3.3 now run locally; LangSmith comes in step 3.4 | Done; 1113 tests pass. Kit built from your sessions; nothing scored yet | 3e2d249 |
 | 3.3 Eval suite: 40 written triage answers (accuracy per label), 20 vague answers whose follow-up a judge model marks for gap and one ask, an 8-line check of the judge itself, contested scores graded again against your score, a 5-line hand spot check. `evals run`, `runs`, `show`, `compare`, `spotcheck`; runs saved with prompt fingerprints; a drop of more than 5 points blocks a prompt change (CLAUDE.md). New role `eval_judge`. Evals never trace | Done; 1136 tests pass. First real run 20261209-093508: triage 97.5%, follow-ups 90%, judge check 100% (known two-ask gap caught, its expected-failure test removed), no contests yet. Spot check waits for your marks | 70f5af7 |
-| 3.3 fix: the two-ask word check no longer counts a bare "and why" at the end of a follow-up as a second ask | Done; 1142 tests pass. Follow-up eval 20261209-094958 against 093508: 90% to 90%, gap 95% to 100%. fu-19 now right (it had fallen back to the fixed line); fu-03 now wrong, from judge noise (see open issues). Nothing dropped, so not blocked | this commit (fill in at the next step) |
+| 3.3 fix: the two-ask word check no longer counts a bare "and why" at the end of a follow-up as a second ask | Done; 1142 tests pass. Follow-up eval 20261209-094958 against 093508: 90% to 90%, gap 95% to 100%. fu-19 now right (it had fallen back to the fixed line); fu-03 now wrong, from judge noise (see open issues). Nothing dropped, so not blocked | 4a7cfe5 |
+| 4.1 Voice page with timing (old 4.1 and 4.2 together, your call 9 Dec): plain HTML and JS served by FastAPI, one WebSocket, the graph and grader unchanged. Setup form with resume upload, continue by session id, browser speech recognition (en-IN) with live text, Groq Whisper fallback (role `transcriber`), typing fallback when the mic fails, 1.5 s silence (3 s after an unfinished word or under 8 words), I'm done and hold to think, browser voice sentence by sentence, barge-in on your words, debrief on the page, timing per turn with median and 90th percentile. `web` command. The end of a session is one shared `finish_session` for the CLI and the page | Built; 1157 tests pass (9 of them Node tests for the turn rules). A typed run with the real models worked end to end in the app's browser pane (mic blocked there, so it switched to typing by itself). The voice check in Chrome and Edge is yours | this commit (fill in at the next step) |
 
 **Current setup**
 
@@ -117,6 +118,8 @@ From your test sessions. Items marked **3.3 follow-up eval** become cases in ste
 - The two-asks check is a word pattern. It can miss a two-part question that does not use "and" plus a question word, and it can reject a fair line like "what would you cut and why". A rejected line only costs one retry.
 - Story drafts can add context the resume does not state, like "Streamly needed a new product offering to expand its enterprise client base". Code checks numbers and names, not inferred reasons; that is what review is for. Phase 3 could judge it.
 - When Groq's per-minute budget is used up, a planner retry falls through to Ollama llama3.2, whose stories broke most rules. A short wait for Groq may beat a weak fallback for long jobs like story building.
+- Voice page: the voice parts (recognition, silence rules, barge-in, the browser voice) are untested on a real mic until your Chrome and Edge check. The app's browser pane blocks the mic, so the 9 Dec real run was typed.
+- Provider load on 9 Dec: Gemini timed out (504) for an hour, OpenRouter's free daily limit ran out (two eval runs used most of it) and Groq qwen hit its per-minute limit, so one triage call fell to Ollama and took 33 s. On a normal turn the server took 1.3 s. Eval runs and live sessions share these free limits.
 - Fixed 9 Dec: the two-asks word check rejected fair lines that end in "and why", like "...which customers are likely to switch and why?", so case fu-19 fell back to the fixed line. A bare "and why" at the end now counts as one ask; "and why would..." or a second question mark still counts as two.
 - The word check still misses "and did" ("What was the result, and did any quality issues arise?"). The eval judge is not steady on it either: it passed that line on the first run and failed a near copy on the second (fu-03). So a single run can move a case by judge noise alone; look at which cases flipped before trusting a small change in the score.
 - Eval case fu-14: the follow-up asked about privacy and motivation together. The rubric point itself names both ("Thinks about privacy and how users stay motivated"), so rubric points that join two things invite two asks.
@@ -246,6 +249,16 @@ From your test sessions. Items marked **3.3 follow-up eval** become cases in ste
 | `evals run` compares with the last saved run; a drop of more than 5 points on any eval score blocks the change (exit code 3). The rule is in CLAUDE.md | Small swings of a point or two are model noise; more than 5 means the prompt got worse |
 | Evals never send LangSmith traces, whatever `.env` says | One run is about 70 model calls, a big part of the 5,000 a month. Step 3.4 sends eval runs to LangSmith on purpose, as experiments |
 | A bare "and why" at the end of a follow-up counts as one ask | It asks for the reason behind the same answer. Counting it as two threw out fair lines and pushed the interviewer to the generic fallback, which misses the gap (eval run 9 Dec) |
+| Old steps 4.1 (measure first) and 4.2 (voice page) are one step | Your call, 9 Dec. Timing is built into the voice page from the start |
+| Timing goes to `backend/.cache/timings/<session>.jsonl`, not LangSmith metadata | LangSmith refuses traces until 1 Jan; the local file is what step 3.4 or later can upload |
+| No time to first token yet | The graph returns the interviewer's whole line at once and stays unchanged in this step. The page speaks it sentence by sentence; true streaming is a graph change for step 4.2 (hiding the delay) |
+| Everything goes over one WebSocket, the resume and Whisper audio too (as base64) | One connection, no upload route and no new package. The resume is written to the gitignored cache only long enough to read it |
+| The graph and grader are called in a worker thread (`asyncio.to_thread`) | They are blocking code; the connection stays responsive and progress lines still reach the page |
+| `finish_session()` in cli.py is the one ending for the CLI and the page, writing through a `say` function | Both must save, suggest stories and grade the same way. It stays in cli.py so the existing CLI tests and their fakes keep working |
+| End of turn: 1.5 s of quiet after a finished-sounding answer; 3 s after a trailing word like "and", "because", "um", a comma, or when under 8 words; 2 s on sound alone when recording for Whisper. Hold to think stops the clock; I'm done ends at once | A short pause mid-sentence must not cut you off. Where the line sits is a product decision; the rules are in `static/turn.js` with Node tests |
+| Barge-in triggers on recognised words that are not mostly the interviewer's own words (2 or more words, under 60% overlap), or on 0.4 s of sound when recording | Loudness alone would let the interviewer's own voice from the speakers stop itself. Headphones still work best |
+| Speech recognition fails over to Whisper (network or service errors) and the mic failing fails over to typing, each with a line saying why | A session never stalls on a voice problem |
+| The page answers on 127.0.0.1 only | No logins until Phase 6 |
 | The follow-up aims at the first missing rubric point only | Sending every missing point invited the model to ask about several at once |
 
 ## Tech stack
@@ -602,30 +615,24 @@ After the LangSmith trace limit resets (1 Jan 2027): upload the calibration set 
 
 **Goal:** you speak, the interviewer speaks back, and pauses feel like a real interviewer thinking. The rule: heavy agent work (research, planning, grading, memory) stays before or after the interview; each live turn is one fast call.
 
-### Step 4.1 — Latency measurement first
+### Step 4.1 — Voice page with timing (old 4.1 and 4.2 together)
+
+Done on 9 Dec, your call: timing is built in from the start. See the progress table and decisions. Start it with `uv run python -m app.cli web`.
 
 ```text
-Read CLAUDE.md first. Plan before building.
-
-Phase 4, step 1: before adding voice, measure. Add timing to every interview turn for: triage, interviewer reply (time to first token and to full reply). Log them to LangSmith as metadata and print a summary at the end of a session (median and 90th percentile). Make sure the interviewer and triage use the fastest provider in models.py, and keep replies to 1-2 sentences. Commit and explain what time-to-first-token means.
+Phase 4, voice. Goal: I speak my answers and hear the interviewer, using the existing interview graph and grader unchanged.
+1. A minimal web page (plain HTML + JS) served by FastAPI, talking to the backend over a WebSocket. Each turn uses the graph exactly as the CLI does. A simple setup form first (company, role, round type, length, resume upload).
+2. Speech to text: the browser's built-in speech recognition, language en-IN, showing live text. Fallback: record the audio and send it to Groq Whisper.
+3. Ending my turn: about 1.5 seconds of silence ends it, but a short pause mid-sentence must not cut me off. Also an "I'm done" button and a "hold to think" button.
+4. Text to speech: the browser's built-in voice, sentence by sentence.
+5. Barge-in: if I start talking while the interviewer is speaking, it stops.
+6. A live transcript of both sides, and a switch to type instead of speak (automatic if the mic fails). Long typed answers must not be cut off.
+7. At the end, run the grader as the CLI does and show the debrief on the page.
+8. Timing for every turn: end of my speech -> text ready -> reply ready -> first audio. Log it and show the median at the end.
+9. Tests must not trace. Run the evals if any prompt changes.
 ```
 
-### Step 4.2 — Voice in a simple browser page
-
-```text
-Read CLAUDE.md first. Plan before building.
-
-Phase 4, step 2: a minimal voice page (plain HTML + JS, no framework yet) served by FastAPI, talking to the backend over a WebSocket.
-1. Speech to text: the browser's built-in speech recognition, streaming partial text to the backend while I speak. Fallback: record audio and send it to Groq Whisper.
-2. End-of-answer detection: about 1.5 seconds of silence ends my turn, but a long pause mid-answer must not cut me off. Add a visible "I'm done" button and a "hold to think" option.
-3. Text to speech: the browser's built-in voice first. Stream the interviewer's reply sentence by sentence, so the first sentence plays while the rest is generated.
-4. Barge-in: if I start talking while the interviewer is speaking, the interviewer stops.
-5. Show a live transcript of both sides.
-6. Timing for every step (end of speech -> text ready -> reply first token -> first audio), logged like step 4.1.
-Test on Chrome and Edge. Commit and explain the WebSocket flow.
-```
-
-### Step 4.3 — Hiding the delay
+### Step 4.2 — Hiding the delay
 
 ```text
 Read CLAUDE.md first. Plan before building.

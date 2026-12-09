@@ -18,6 +18,7 @@
     uv run python -m app.cli calibration build
     uv run python -m app.cli calibration import docs\\calibration\\scores_judge1.csv
     uv run python -m app.cli evals run
+    uv run python -m app.cli web
     uv run python -m app.cli evals compare
     uv run python -m app.cli sync
     uv run python -m app.cli delete-my-data
@@ -48,22 +49,22 @@ from app.session.setup import RoundType, SessionSetup
 from app.settings import load_settings
 
 
-def _print_setup(setup: SessionSetup) -> None:
-    print(f"Session {setup.session_id}")
-    print(f"  Candidate:  {setup.candidate_name}")
-    print(f"  Role:       {setup.target_role} ({setup.seniority}) at {setup.company}")
-    print(f"  Questions:  {setup.role_id} set")
+def _print_setup(setup: SessionSetup, say=print) -> None:
+    say(f"Session {setup.session_id}")
+    say(f"  Candidate:  {setup.candidate_name}")
+    say(f"  Role:       {setup.target_role} ({setup.seniority}) at {setup.company}")
+    say(f"  Questions:  {setup.role_id} set")
     if setup.role_note:
-        print(f"  Note:       {setup.role_note}")
-    print(f"  Round:      {setup.round_type.label}, {setup.length_minutes} minutes")
+        say(f"  Note:       {setup.role_note}")
+    say(f"  Round:      {setup.round_type.label}, {setup.length_minutes} minutes")
     if setup.has_resume:
-        print(f"  Resume:     loaded from {setup.resume_source}, {len(setup.resume_text)} characters")
+        say(f"  Resume:     loaded from {setup.resume_source}, {len(setup.resume_text)} characters")
     else:
-        print("  Resume:     none")
+        say("  Resume:     none")
     if setup.resume_warning:
-        print(f"  Warning:    {setup.resume_warning}")
+        say(f"  Warning:    {setup.resume_warning}")
     if setup.practice_test:
-        print("  Practice test: saved, but not counted in your skill levels or memory")
+        say("  Practice test: saved, but not counted in your skill levels or memory")
 
 
 def _setup_from(args: argparse.Namespace) -> SessionSetup | None:
@@ -87,15 +88,15 @@ def _setup_from(args: argparse.Namespace) -> SessionSetup | None:
         return None
 
 
-def _research(setup: SessionSetup, args: argparse.Namespace) -> CompanyBrief:
-    print("Researching..." if args.refresh else "Researching (using the cache where possible)...")
+def _research(setup: SessionSetup, args: argparse.Namespace, say=print) -> CompanyBrief:
+    say("Researching..." if args.refresh else "Researching (using the cache where possible)...")
     brief = build_brief(setup.company, setup.target_role, refresh=args.refresh, official_site=args.official_site)
     parts = {"Company facts": brief.company_part, "Role facts": brief.role_part}
     for label, part in parts.items():
         where = "cache" if part.from_cache else f"{part.searches} search(es)"
         by = f", written by {part.written_by}" if part.written_by else ""
-        print(f"  {label}: {part.status} from {where}{by}")
-    print(f"  Searches used this run: {brief.searches_used} of 5")
+        say(f"  {label}: {part.status} from {where}{by}")
+    say(f"  Searches used this run: {brief.searches_used} of 5")
     return brief
 
 
@@ -111,22 +112,22 @@ def cmd_research(args: argparse.Namespace) -> int:
     return 0
 
 
-def _brief_for(setup: SessionSetup, args: argparse.Namespace) -> CompanyBrief | None:
+def _brief_for(setup: SessionSetup, args: argparse.Namespace, say=print) -> CompanyBrief | None:
     if setup.round_type in (RoundType.EXPERIENCE, RoundType.SCREENING):
         # These rounds are built from the resume and fixed openers. No company
         # facts go into them, so no searches are spent.
-        print("Research skipped: this round does not use company facts.")
+        say("Research skipped: this round does not use company facts.")
         return None
-    brief = _research(setup, args)
+    brief = _research(setup, args, say)
     trusted = sum(1 for f in brief.facts if f.source_label != "unverified")
-    print(f"  Brief facts: {trusted} usable in questions, {len(brief.facts) - trusted} background only")
+    say(f"  Brief facts: {trusted} usable in questions, {len(brief.facts) - trusted} background only")
     return brief
 
 
 MEMORY_OFFLINE = "Memory is unavailable ({reason}), so this round is planned without your past sessions."
 
 
-def _load_memory(setup: SessionSetup) -> dict | None:
+def _load_memory(setup: SessionSetup, say=print) -> dict | None:
     """What the planner knows from your past sessions, or None (with one line) when Supabase is down."""
     from app.memory.memory import load_memory
     from app.storage.supabase_store import StoreError
@@ -137,13 +138,13 @@ def _load_memory(setup: SessionSetup) -> dict | None:
         store, user_id = _store_and_user()
         memory = load_memory(store, user_id, setup.company)
     except StoreError as exc:
-        print(MEMORY_OFFLINE.format(reason=exc))
+        say(MEMORY_OFFLINE.format(reason=exc))
         return None
-    print("Memory for the planner:\n  " + memory["text"].replace("\n", "\n  "))
+    say("Memory for the planner:\n  " + memory["text"].replace("\n", "\n  "))
     return memory
 
 
-def _refresh_skills(quiet: bool = False) -> None:
+def _refresh_skills(quiet: bool = False, say=print) -> None:
     """Rebuild skill levels from the last sessions in Supabase. A failure only prints a line."""
     from app.memory.memory import refresh_skills
     from app.storage.supabase_store import StoreError
@@ -152,10 +153,10 @@ def _refresh_skills(quiet: bool = False) -> None:
         store, user_id = _store_and_user()
         levels = refresh_skills(store, user_id)
     except StoreError as exc:
-        print(f"  Skills: not updated ({exc}). They update at the next sync.")
+        say(f"  Skills: not updated ({exc}). They update at the next sync.")
         return
     if not quiet:
-        print(f"  Skills: updated from your graded sessions ({len(levels)} of 5 with data).")
+        say(f"  Skills: updated from your graded sessions ({len(levels)} of 5 with data).")
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
@@ -271,6 +272,36 @@ def _make_saver():
     return SessionSaver(factory, user_id)
 
 
+def finish_session(values: dict, saver, say=print) -> bool:
+    """The end of a finished interview, the same for the CLI and the web page.
+
+    Saves it, adds story suggestions, prints the summary and, once it is in
+    Supabase, grades it and prints the debrief. Returns True when it was graded.
+    """
+    from app.interview.transcript import format_summary
+
+    session_id = values["session_id"]
+    path, synced = saver.save(values, final=True)
+    suggestions, used, why_not = (_story_suggestions(values) if synced
+                                  else ([], [], "the session is not in Supabase yet"))
+    if suggestions or used:
+        from app.interview.transcript import counts
+
+        values["story_suggestions"] = suggestions
+        values["summary"] = {**counts(values), "stories_used": used}
+        path, synced = saver.save(values, final=True)
+    say()
+    say(format_summary(values, path))
+    if not suggestions:
+        say(f"  No story suggestions: {why_not or 'none found'}.")
+    say("  Supabase: saved" if synced else "  Supabase: not saved yet. Run:  uv run python -m app.cli sync")
+    if synced:
+        say("\nGrading your answers (one call per question)...")
+        return _grade_and_show(values, suggestions, why_not, say=say) == 0
+    say(f"  Grading waits until it is in Supabase. After sync run:  uv run python -m app.cli grade {session_id}")
+    return False
+
+
 class _Conversation:
     """Prints the session as it happens, feeds answers back into the graph and saves after each one."""
 
@@ -325,26 +356,7 @@ class _Conversation:
                 print(f"\n{where}. Continue later with:  uv run python -m app.cli interview --continue {session_id}")
                 return 0
             payload = pending_interrupt(self.graph.invoke(Command(resume=answer), self.config))
-        values = dict(self.graph.get_state(self.config).values)
-        path, synced = self.saver.save(values, final=True)
-        suggestions, used, why_not = (_story_suggestions(values) if synced
-                                      else ([], [], "the session is not in Supabase yet"))
-        if suggestions or used:
-            from app.interview.transcript import counts
-
-            values["story_suggestions"] = suggestions
-            values["summary"] = {**counts(values), "stories_used": used}
-            path, synced = self.saver.save(values, final=True)
-        print()
-        print(format_summary(values, path))
-        if not suggestions:
-            print(f"  No story suggestions: {why_not or 'none found'}.")
-        print("  Supabase: saved" if synced else "  Supabase: not saved yet. Run:  uv run python -m app.cli sync")
-        if synced:
-            print("\nGrading your answers (one call per question)...")
-            _grade_and_show(values, suggestions, why_not)
-        else:
-            print(f"  Grading waits until it is in Supabase. After sync run:  uv run python -m app.cli grade {session_id}")
+        finish_session(dict(self.graph.get_state(self.config).values), self.saver)
         return 0
 
 
@@ -631,7 +643,7 @@ def cmd_memory(args: argparse.Namespace) -> int:
 
 
 def _grade_and_show(values: dict, suggestions: list | None = None, why_not: str | None = None,
-                    suggestions_known: bool = True) -> int:
+                    suggestions_known: bool = True, say=print) -> int:
     """Grade a session, save scores and debrief, print the debrief and refresh skills."""
     from app.grading.debrief import format_debrief
     from app.grading.grader import GradeFailed
@@ -649,18 +661,18 @@ def _grade_and_show(values: dict, suggestions: list | None = None, why_not: str 
         grades, debrief = grade_and_save(store, user_id, values, bank=bank, suggestions=suggestions,
                                          suggestions_reason=why_not)
     except GradeFailed as exc:
-        print(f"  Grading failed ({exc}). Nothing was saved. Try later with:  "
+        say(f"  Grading failed ({exc}). Nothing was saved. Try later with:  "
               f"uv run python -m app.cli grade {values['session_id']}")
         return 1
     except StoreError as exc:
-        print(f"  Grades not saved: {exc}. Try later with:  uv run python -m app.cli grade {values['session_id']}")
+        say(f"  Grades not saved: {exc}. Try later with:  uv run python -m app.cli grade {values['session_id']}")
         return 1
-    print()
-    print(format_debrief(debrief, grades))
+    say()
+    say(format_debrief(debrief, grades))
     test = bool((values.get("setup") or {}).get("practice_test") or values.get("is_test"))
     if test:
-        print("\n  This is a practice test: graded, but it never counts in your skills.")
-    _refresh_skills()
+        say("\n  This is a practice test: graded, but it never counts in your skills.")
+    _refresh_skills(say=say)
     return 0
 
 
@@ -1006,6 +1018,24 @@ def cmd_evals_spotcheck(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- the voice page (Phase 4) --------------------------------------------------------------
+
+
+def cmd_web(args: argparse.Namespace) -> int:
+    """Start the voice page on this computer only and open it in the browser."""
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    url = f"http://localhost:{args.port}/"
+    print(f"Voice page: {url}  (Chrome or Edge; Ctrl+C here stops it)")
+    if not args.no_browser:
+        threading.Timer(1.5, webbrowser.open, args=(url,)).start()
+    uvicorn.run("app.main:app", host="127.0.0.1", port=args.port, log_level="warning")
+    return 0
+
+
 # --- story bank -----------------------------------------------------------------------------
 
 
@@ -1298,6 +1328,11 @@ def main(argv: list[str] | None = None) -> int:
     esp = ev_sub.add_parser("spotcheck", help="Read your hand marks for a run's 5 follow-ups")
     esp.add_argument("file")
     esp.set_defaults(func=cmd_evals_spotcheck)
+
+    wb = sub.add_parser("web", help="The voice page: speak your answers in Chrome or Edge")
+    wb.add_argument("--port", type=int, default=8000)
+    wb.add_argument("--no-browser", action="store_true", help="Do not open the browser")
+    wb.set_defaults(func=cmd_web)
 
     mt = sub.add_parser("mark-test", help="Mark a past session as a practice test (left out of skills and memory)")
     mt.add_argument("session_id")

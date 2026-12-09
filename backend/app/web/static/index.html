@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mock interviewer</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main>
+    <h1>Mock interviewer</h1>
+
+    <section id="setup">
+      <form id="setup-form">
+        <div class="grid">
+          <label>Your name <input name="name" required></label>
+          <label>Company <input name="company" required></label>
+          <label>Role <input name="role" required placeholder="Product Manager"></label>
+          <label>Seniority <input name="seniority" required placeholder="PM"></label>
+          <label>Round
+            <select name="round" required>
+              <option value="behavioural">Behavioural</option>
+              <option value="product_sense">Product sense</option>
+              <option value="metrics_analytics">Metrics and analytics</option>
+              <option value="strategy">Strategy</option>
+              <option value="execution">Execution</option>
+              <option value="experience">Experience (needs a resume)</option>
+              <option value="screening">Screening</option>
+            </select>
+          </label>
+          <label>Length in minutes <input name="minutes" type="number" min="10" max="90" value="30" required></label>
+          <label class="wide">Resume (PDF, TXT or MD, optional) <input name="resume" type="file" accept=".pdf,.txt,.md"></label>
+          <label class="check"><input name="practice_test" type="checkbox"> Practice test (not counted in your skills)</label>
+        </div>
+        <button type="submit" id="start">Start the interview</button>
+        <p class="hint">Chrome or Edge. The page asks for your microphone when you start. Headphones stop the
+          interviewer's voice from reaching the mic.</p>
+      </form>
+      <form id="resume-form" class="inline">
+        <label>Or continue a saved session <input name="session_id" placeholder="session id"></label>
+        <button type="submit">Continue</button>
+      </form>
+    </section>
+
+    <section id="live" hidden>
+      <div id="status" aria-live="polite"></div>
+      <details id="plan" hidden><summary>Round plan (it lists what a strong answer covers)</summary><pre></pre></details>
+      <div id="transcript" aria-live="polite"></div>
+
+      <div id="confirm" hidden>
+        <p id="confirm-prompt"></p>
+        <button data-answer="yes">Yes</button> <button data-answer="no">No</button>
+      </div>
+
+      <div id="controls">
+        <div id="mic-state" class="pill">Mic off</div>
+        <button id="done" disabled>I'm done</button>
+        <button id="hold" disabled>Hold to think</button>
+        <label class="check"><input id="type-mode" type="checkbox"> Type instead of speak</label>
+        <label class="check"><input id="voice-on" type="checkbox" checked> Interviewer voice</label>
+        <button id="stop" class="quiet">Stop and save</button>
+      </div>
+      <div id="typing" hidden>
+        <textarea id="typed" rows="6" placeholder="Type your answer. Ctrl+Enter sends it."></textarea>
+        <button id="send">Send answer</button>
+      </div>
+      <p id="notice" class="notice" hidden></p>
+    </section>
+
+    <section id="end" hidden>
+      <h2>Debrief</h2>
+      <pre id="debrief"></pre>
+      <h2>Timing</h2>
+      <pre id="timing"></pre>
+    </section>
+  </main>
+  <script src="/static/turn.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

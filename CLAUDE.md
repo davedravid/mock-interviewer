@@ -4,9 +4,9 @@
 
 A mock interviewer agent. It interviews a candidate (text first, voice later), asks follow-ups, grades answers with a separate grader and remembers the candidate across sessions. The owner is a PM learning how agents work, so every change gets explained in plain language.
 
-## Current phase: 3
+## Current phase: 4
 
-Grader and evals. Voice (Phase 4) comes after this.
+Voice: a plain HTML and JS page served by FastAPI, over a WebSocket, using the interview graph and grader unchanged. The UI (Phase 5) comes after this.
 
 The full plan is in docs/PLAN.md, the single source of truth. Read it for context; build only the current step.
 
@@ -26,7 +26,7 @@ The full plan is in docs/PLAN.md, the single source of truth. Read it for contex
 - Explain every change in plain language: what it is, why it is there, what it does.
 - Secrets live only in `.env`. Never in code, commits, logs, chat or any other file. `.env.example` lists the key names with empty values.
 - Never ask for API keys in chat. The owner pastes keys into `.env` by hand.
-- Model names live only in `backend/app/models.py`. Everything else asks for a role (interviewer, planner, triage, grader, second_grader, eval_judge, embedder), never a model.
+- Model names live only in `backend/app/models.py`. Everything else asks for a role (interviewer, planner, triage, grader, second_grader, eval_judge, embedder, transcriber), never a model.
 - Any prompt change (triage, interviewer, grader or the eval judge) or a model change in a role is followed by `uv run python -m app.cli evals run` before it is committed. The run is compared with the last saved run; if any eval score drops more than 5 points, the change is blocked: fix it or revert it. Say the before and after scores in the commit message.
 - The embedder has no fallback. Vectors from different embedding models cannot be mixed, so changing it is a deliberate migration.
 - Do not build ahead of the current phase.

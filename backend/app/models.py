@@ -78,6 +78,9 @@ OPENROUTER_GENERAL = "nvidia/nemotron-3.5-super-vl:free"
 OPENROUTER_NEMOTRON = "nvidia/nemotron-3-ultra-550b-a55b:free"
 OLLAMA_CHAT = "llama3.2"
 OLLAMA_EMBED = "nomic-embed-text"
+# Speech to text, used only when the browser cannot recognise speech itself.
+# Checked 2026-12-09 against Groq's model list: the turbo model is the fast one.
+GROQ_WHISPER = "whisper-large-v3-turbo"
 
 CHAT_ROLES: dict[str, list[Choice]] = {
     "interviewer": [
@@ -123,8 +126,10 @@ CHAT_ROLES: dict[str, list[Choice]] = {
 }
 
 EMBEDDER = Choice("ollama", OLLAMA_EMBED)  # one model, no fallback
+TRANSCRIBER = Choice("groq", GROQ_WHISPER)  # the voice page's fallback; the browser does it first
+GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 
-ROLES = [*CHAT_ROLES, "embedder"]
+ROLES = [*CHAT_ROLES, "embedder", "transcriber"]
 
 # Per-model settings. tokens_per_minute feeds the pacer.
 MODEL_SETTINGS: dict[str, dict[str, Any]] = {
@@ -591,3 +596,28 @@ def all_choices() -> list[Choice]:
             if c not in seen:
                 seen.append(c)
     return seen
+
+
+class TranscribeError(Exception):
+    pass
+
+
+def transcribe(audio: bytes, filename: str = "answer.webm", language: str = "en", client=None) -> str:
+    """Speech to text with Groq Whisper. Raises TranscribeError with a short reason."""
+    import httpx
+
+    key = env("GROQ_API_KEY")
+    if not key:
+        raise TranscribeError("GROQ_API_KEY is empty in .env")
+    if not audio:
+        raise TranscribeError("no audio was recorded")
+    client = client or httpx.Client(timeout=TIMEOUT_SECONDS)
+    try:
+        r = client.post(GROQ_TRANSCRIBE_URL, headers={"Authorization": f"Bearer {key}", "User-Agent": "mock-interviewer"},
+                        data={"model": TRANSCRIBER.model, "language": language, "response_format": "json"},
+                        files={"file": (filename, audio)})
+    except httpx.HTTPError as exc:
+        raise TranscribeError(f"{TRANSCRIBER.label()} unreachable: {type(exc).__name__}") from None
+    if r.status_code != 200:
+        raise TranscribeError(f"{TRANSCRIBER.label()} answered {r.status_code}")
+    return (r.json().get("text") or "").strip()
