@@ -7,13 +7,14 @@ Page to server:
   {"type": "start", "form": {...}}         setup form, resume as base64
   {"type": "resume", "session_id": "..."}  pick up a saved session
   {"type": "answer", "text": "..."}        your answer, spoken or typed
-  {"type": "transcribe", "audio": "...", "mime": "audio/webm"}  Whisper fallback
+  {"type": "transcribe", "audio": "...", "mime": "audio/wav", "browser_text": "...", "voiced_ms": 5200}
+                                           your spoken answer: Whisper first, the browser's text as fallback
   {"type": "timing", ...}                  how long the last turn took
   {"type": "stop"}                         save and stop, like /quit
 
 Server to page:
   status, error, plan, turn (one line from either side), your_turn,
-  transcript (Whisper's text), finished, debrief, timing_summary, stopped
+  transcript (the answer's text, its source and any fallback reason), finished, debrief, timing_summary, stopped
 
 The graph and the grader are ordinary blocking code, so each call runs in a
 worker thread (asyncio.to_thread) while the connection stays open.
@@ -31,13 +32,18 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
-from app.models import TranscribeError, transcribe
-from app.web import timing
+from app.models import transcribe
+from app.web import stt, timing
 from app.web.session import SetupError, WebInterview, timed
 
 log = logging.getLogger("mock_interviewer.web")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def transcribe_fn():
+    """The Whisper call. Tests swap this for a fake."""
+    return transcribe
 MAX_AUDIO_BYTES = 20_000_000
 make_interview = WebInterview  # tests swap this for one with fake models
 
@@ -137,13 +143,20 @@ async def _handle(link: _Link, interview: WebInterview, msg: dict[str, Any]) -> 
         if len(audio) > MAX_AUDIO_BYTES:
             await link.send({"type": "transcribe_failed", "reason": "the recording is too long"})
             return True
-        ext = "ogg" if "ogg" in str(msg.get("mime")) else "mp4" if "mp4" in str(msg.get("mime")) else "webm"
-        try:
-            text = await asyncio.to_thread(transcribe, audio, f"answer.{ext}")
-        except TranscribeError as exc:
-            await link.send({"type": "transcribe_failed", "reason": str(exc)})
+        mime = str(msg.get("mime"))
+        ext = "wav" if "wav" in mime else "ogg" if "ogg" in mime else "mp4" if "mp4" in mime else "webm"
+        browser_text = msg.get("browser_text") if isinstance(msg.get("browser_text"), str) else ""
+        voiced = msg.get("voiced_ms")
+        voiced_ms = float(voiced) if isinstance(voiced, (int, float)) and not isinstance(voiced, bool) else None
+        prompt = stt.vocabulary(interview.values().get("setup")) if interview.config else ""
+        result = await asyncio.to_thread(stt.answer_text, audio, f"answer.{ext}", browser_text, voiced_ms, prompt,
+                                         transcribe_fn())
+        if result.fallback and not result.text and result.fallback in ("limit", "error"):
+            # Nothing to fall back on: the page switches this answer to typing.
+            await link.send({"type": "transcribe_failed", "reason": stt.REASONS[result.fallback],
+                             "detail": result.detail})
             return True
-        await link.send({"type": "transcript", "text": text})
+        await link.send(result.message())
         return True
 
     if kind == "timing":

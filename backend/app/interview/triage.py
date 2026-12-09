@@ -39,6 +39,32 @@ _REPEAT = re.compile(
     r"one more time)\b", re.IGNORECASE)
 
 
+# "Can you hear me?", "Am I audible?", "Hello?": a check of the line, not an answer.
+_HEARING = re.compile(
+    r"\b((can|could) you hear me|are you able to hear me|you (can )?hear me|(am i|i am|i'?m) (audible|clear)|"
+    r"is my (voice|audio|mic|microphone|sound) (clear|ok|okay|fine|working|coming through)|"
+    r"(are|is) (you|it|this) (there|working)|is the (audio|sound|mic) (ok|okay|fine|working))\b|"
+    r"^\W*(hello|hi)\W*(hello\W*)*$", re.IGNORECASE)
+# "One second", "give me a moment", "hold on": a request for time, said at the start.
+_WAIT = re.compile(
+    r"^\W*((ok(ay)?|um+|uh+|so|sorry|yeah|yes|right|hmm+)\W+)*"
+    r"(give me (a|one) (second|sec|moment|minute)|((just|wait,?) (a|one) |one |a )(second|sec|moment|minute)|"
+    r"hold on|bear with me|let me (think|gather my thoughts)|can i (take|have) a (second|moment|minute))\b",
+    re.IGNORECASE)
+CHECK_IN_WORDS = 12
+
+
+def check_in_kind(answer: str) -> str | None:
+    """'hearing' for a line check, 'wait' for a request for time, None for anything else."""
+    if len((answer or "").split()) > CHECK_IN_WORDS:
+        return None
+    if _HEARING.search(answer):
+        return "hearing"
+    if _WAIT.search(answer):
+        return "wait"
+    return None
+
+
 def is_empty(answer: str) -> bool:
     return not re.sub(r"[\W_]+", "", answer or "")
 
@@ -68,6 +94,7 @@ Labels:
 - clarifying_question: asks what the question means or asks for missing details
 - skip_request: asks to skip or move to the next question
 - abuse_or_unrelated: rude, abusive, or about something unrelated to the interview
+- check_in: no answer at all, only a check that the call works or a request for a moment, like "is my voice coming through?" or "wait, let me collect my thoughts"
 
 "missing" lists the rubric points the answer did not cover, copied exactly from the rubric list. Leave it empty for labels other than complete, vague_or_shallow and off_topic.
 
@@ -128,6 +155,10 @@ def code_triage(answer: str) -> Triage | None:
         return Triage(label="empty", reason="No answer was given.", by="code")
     if is_repeat_request(answer):
         return Triage(label="repeat_request", reason="Asked to hear the question again.", by="code")
+    kind = check_in_kind(answer)
+    if kind:
+        return Triage(label="check_in", reason="Checked the line." if kind == "hearing" else "Asked for a moment.",
+                      by="code")
     words = len(answer.split())
     if words > TOO_LONG_WORDS:
         return Triage(label="too_long", reason=f"The answer ran to {words} words.", by="code")

@@ -19,7 +19,7 @@
       name: "Ananya Rao",
       title: "Senior Product Manager",
       blurb: "Warm and structured. Digs into how you decided.",
-      voice: { lang: "en-IN", prefer: [/Neerja/i, /Heera/i, /UK English Female/i, /Sonia|Libby|Aria|Jenny|Zira|Female/i], pitch: 1.0, rate: 1.0 },
+      voice: { lang: "en-IN", prefer: [/Neerja/i, /Heera/i, /UK English Female/i, /Sonia|Libby|Aria|Jenny|Zira|Female/i], pitch: 1.0, rate: 0.92 },
       portrait: `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <rect width="120" height="120" fill="#ECE8FB"/>
         <path d="M33 60 Q28 26 60 23 Q92 26 87 60 L92 104 L28 104 Z" fill="#2B1B17"/>
@@ -37,7 +37,7 @@
       name: "Arjun Mehta",
       title: "Group Product Manager",
       blurb: "Direct and fast. Pushes on numbers and trade-offs.",
-      voice: { lang: "en-IN", prefer: [/Prabhat/i, /Ravi/i, /UK English Male/i, /Ryan|Guy|Thomas|David|Mark|Male/i], pitch: 0.95, rate: 1.0 },
+      voice: { lang: "en-IN", prefer: [/Prabhat/i, /Ravi/i, /UK English Male/i, /Ryan|Guy|Thomas|David|Mark|Male/i], pitch: 0.97, rate: 0.93 },
       portrait: `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <rect width="120" height="120" fill="#E3EEF9"/>
         <path d="M16 120 Q18 92 60 88 Q102 92 104 120 Z" fill="#1F3A5F"/>
@@ -56,7 +56,7 @@
       name: "Kavya Nair",
       title: "Director of Product",
       blurb: "Calm and strategic. Asks why it mattered to the business.",
-      voice: { lang: "en-IN", prefer: [/Neerja/i, /Heera/i, /UK English Female/i, /Sonia|Libby|Aria|Jenny|Zira|Female/i], pitch: 0.92, rate: 0.97 },
+      voice: { lang: "en-IN", prefer: [/Neerja/i, /Heera/i, /UK English Female/i, /Sonia|Libby|Aria|Jenny|Zira|Female/i], pitch: 0.95, rate: 0.9 },
       portrait: `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <rect width="120" height="120" fill="#E1F3EE"/>
         <circle cx="60" cy="23" r="11" fill="#1E1512"/>
@@ -75,9 +75,12 @@
   // The best installed voice for a persona: its preferred names first, then its language, then any English.
   function voiceFor(persona, voices) {
     const english = voices.filter((v) => /^en/i.test(v.lang));
+    // Natural (neural) voices first: they sound far softer than the older ones.
     for (const re of persona.voice.prefer) {
-      const online = english.find((v) => re.test(v.name) && /natural|online/i.test(v.name));
-      if (online) return online;
+      const natural = english.find((v) => re.test(v.name) && /natural|online/i.test(v.name));
+      if (natural) return natural;
+    }
+    for (const re of persona.voice.prefer) {
       const any = english.find((v) => re.test(v.name));
       if (any) return any;
     }
@@ -93,7 +96,11 @@
     return ((parts[0] || "Y")[0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
   }
 
-  const api = { PERSONAS, voiceFor, byId, initials };
+  function isNatural(voice) {
+    return !!voice && /natural|online/i.test(voice.name);
+  }
+
+  const api = { PERSONAS, voiceFor, byId, initials, isNatural };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Personas = api;
 })(typeof window !== "undefined" ? window : globalThis);

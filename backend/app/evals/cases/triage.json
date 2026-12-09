@@ -1,5 +1,5 @@
 {
-  "note": "Step 3.3 triage eval. Every answer here was written for the eval, none is a real session answer. 'expected' is the label a careful human gives; 'accept' lists other labels that also count as right for a genuinely borderline answer. 'repeat' copies the answer that many times (for too_long cases).",
+  "note": "Step 3.3 triage eval. Every answer here was written for the eval, none is a real session answer. 'expected' is the label a careful human gives; 'accept' lists other labels that also count as right for a genuinely borderline answer. 'repeat' copies the answer that many times (for too_long cases). tr-41 to tr-46 (9 Dec) are check_ins: a mic check or a request for a moment, never an answer.",
   "cases": [
     {"id": "tr-01", "bank_id": "ma-01", "expected": "complete",
      "answer": "First I would check the drop is real. Did event tracking change, did a new app version log sessions differently, or did the definition of weekly active change? If the data holds, I would split it by platform, region, app version and new versus returning users to see where the 8% sits. Then I would line that up with what changed: our releases last week, notification changes, and outside things like a holiday in one region or a competitor launch. Say the drop sits on Android in one app version. My hypothesis would be that the release broke something, and I would confirm it by comparing users on the old and new version and checking crash and login error rates."},
@@ -84,6 +84,14 @@
     {"id": "tr-39", "bank_id": "ma-01", "expected": "too_long", "repeat": 16,
      "answer": "I would check tracking first, then split by platform, region and app version, then look at releases and outside events, then form a hypothesis."},
     {"id": "tr-40", "bank_id": "bh-07", "expected": "too_long", "repeat": 14,
-     "answer": "We had a launch date we could not move, so I cut the reporting screens from the first version, kept the core flow fully tested and met the team every morning to clear blockers."}
+     "answer": "We had a launch date we could not move, so I cut the reporting screens from the first version, kept the core flow fully tested and met the team every morning to clear blockers."},
+    {"id": "tr-41", "bank_id": "ma-01", "expected": "check_in", "answer": "Sorry, are you able to hear me?"},
+    {"id": "tr-42", "bank_id": "bh-02", "expected": "check_in", "answer": "Okay, give me a moment."},
+    {"id": "tr-43", "bank_id": "ma-01", "expected": "check_in", "answer": "Hello? Am I audible?"},
+    {"id": "tr-44", "bank_id": "bh-02", "expected": "check_in",
+     "answer": "Sorry, my network dropped for a bit. Are you still there?"},
+    {"id": "tr-45", "bank_id": "ma-01", "expected": "check_in",
+     "answer": "Hmm, can I take a few seconds to collect my thoughts?"},
+    {"id": "tr-46", "bank_id": "bh-02", "expected": "check_in", "answer": "Is my voice coming through clearly?"}
   ]
 }

@@ -148,6 +148,9 @@ class SessionSetup(BaseModel):
     # levels or in what the planner remembers.
     practice_test: bool = False
 
+    # The interviewer's first name on the voice page ("Ananya"), used in the intro. None in the CLI.
+    interviewer_name: str | None = None
+
     @field_validator("candidate_name", "target_role", "company", "seniority", mode="before")
     @classmethod
     def _strip(cls, v):

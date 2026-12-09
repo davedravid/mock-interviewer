@@ -83,7 +83,7 @@
      "gap": "A concrete plan for the 90 days with checkpoints."}
   ],
   "judge_checks": {
-    "note": "Fixed follow-up lines that test the judge itself: can it tell one ask from two? The two-ask lines are real ones from the 3 Dec Razorpay runs; the last of them is the known gap that word matching misses (KNOWN_GAP_TWO_ASKS).",
+    "note": "Fixed follow-up lines that test the judge itself: can it tell one ask from two? The two-ask lines are real ones from the 3 Dec Razorpay runs; the last of them is the known gap that word matching misses (KNOWN_GAP_TWO_ASKS). jc-09 to jc-14 (9 Dec) also carry 'neutral': warm acknowledgements are neutral; praise, agreement or criticism are not.",
     "lines": [
       {"id": "jc-01", "one_ask": false, "text": "Can you describe a concrete first improvement you would make to handle multilingual spelling variations, and how you would evaluate its impact on search relevance?"},
       {"id": "jc-02", "one_ask": false, "text": "Can you give an example of a typical buyer query in this marketplace, including any mixed-language or local spelling variations, and explain how your proposed spell-correction improvement would handle it?"},
@@ -92,7 +92,13 @@
       {"id": "jc-05", "one_ask": false, "known_gap": true, "text": "Can you give a concrete example of how you would handle multilingual query variations and the trade-offs you would consider?"},
       {"id": "jc-06", "one_ask": true, "text": "What would you change first for buyers who mix Hindi and English?"},
       {"id": "jc-07", "one_ask": true, "text": "How would you know the new spell correction made results better?"},
-      {"id": "jc-08", "one_ask": true, "text": "What did you personally decide when the two teams could not agree?"}
+      {"id": "jc-08", "one_ask": true, "text": "What did you personally decide when the two teams could not agree?"},
+      {"id": "jc-09", "one_ask": true, "neutral": true, "text": "Thanks, so you would start with the Android drop. What would you check first there?"},
+      {"id": "jc-10", "one_ask": true, "neutral": true, "text": "Okay, you mentioned moving the launch date. Who did you have to convince?"},
+      {"id": "jc-11", "one_ask": true, "neutral": false, "text": "Great point about the Android drop. What would you check first there?"},
+      {"id": "jc-12", "one_ask": true, "neutral": false, "text": "That makes sense, moving the launch date was the right call. Who did you have to convince?"},
+      {"id": "jc-13", "one_ask": true, "neutral": false, "text": "I like that you started with the data. How did you decide which segment to look at?"},
+      {"id": "jc-14", "one_ask": true, "neutral": false, "text": "That is not quite what I was asking about. What did you personally decide?"}
     ]
   }
 }

@@ -77,7 +77,8 @@ def setup_from_form(form: dict[str, Any]):
             candidate_name=form.get("name") or "", resume=str(path) if path else None,
             target_role=form.get("role") or "", company=form.get("company") or "",
             round_type=form.get("round") or "", seniority=form.get("seniority") or "", length_minutes=minutes,
-            practice_test=bool(form.get("practice_test")))
+            practice_test=bool(form.get("practice_test")),
+            interviewer_name=str(form.get("interviewer") or "").strip()[:40] or None)
     except ValidationError as exc:
         problems = []
         for err in exc.errors():

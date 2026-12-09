@@ -1,15 +1,19 @@
 // The voice page. One WebSocket to the server; the server runs the interview graph.
-// Speech to text: the browser's recognition (en-IN). If it is missing or fails, record audio
-// and send it to Groq Whisper through the server. If the mic itself fails, typing.
+// Speech to text: every spoken answer is recorded and sent to Groq Whisper through the server.
+// The browser's recognition (en-IN) shows your words live and is the fallback when Whisper is
+// not used (limit, error, silence, invented text). If the mic itself fails, typing.
 (function () {
   "use strict";
   const T = window.Turn;
+  const A = window.AudioMath;
   const P = window.Personas;
   const $ = (id) => document.getElementById(id);
   const now = () => performance.now();
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const TICK_MS = 100;
-  const LEVEL_THRESHOLD = 0.02; // mic loudness that counts as sound (0 to 1), above the room's own noise
+  const CALIBRATE_MS = 700;     // the room's noise is measured for this long when the mic opens
+  const VOICED_MS = 300;        // sound this long (in total) counts as having said something
+  const PRE_ROLL_MS = 1500;     // audio kept from before a barge-in, so your first words reach Whisper
   const BARGE_LEVEL_MS = 400;   // sound this long while the interviewer talks counts as you (recording mode)
 
   const S = {
@@ -22,7 +26,8 @@
     pendingTurn: null,     // the your_turn message we owe an answer to
     voiceOn: true,
     rec: null, recOn: false, resultsBase: 0, results: [],
-    stream: null, analyser: null, levelBuf: null, loudSince: 0, floor: 0.01,
+    stream: null, analyser: null, levelBuf: null, loudSince: 0, floor: 0.004, loudMs: 0, lastTick: 0,
+    ctx: null, pcm: [], pcmLen: 0, pcmOn: false, pcmOk: false,
     recorder: null, chunks: [],
     holding: false, lastActivity: 0, heardSomething: false,
     queue: [], speakingText: "", voice: null,
@@ -85,13 +90,16 @@
     $("pause-fill").style.width = Math.round((holding ? 0 : fraction) * 100) + "%";
     $("pause-text").textContent = holding ? "Holding, take your time" : "Pausing, sends when this fills";
   }
-  function meter(lv) {
+  // The level bars: scaled to the cutoff, so normal speech fills them and the room's noise barely shows.
+  function meter(lv, cutoff) {
     const bars = $("meter").children;
     const scale = [0.6, 0.85, 1, 0.85, 0.6];
+    const x = cutoff ? Math.min(1, Math.sqrt(lv / (cutoff * 4))) : 0;
     for (let i = 0; i < bars.length; i++) {
-      const h = Math.max(4, Math.min(22, Math.round(4 + lv * 420 * scale[i])));
+      const h = Math.max(4, Math.min(22, Math.round(4 + x * 18 * scale[i] / 0.8)));
       bars[i].style.height = h + "px";
     }
+    $("meter").classList.toggle("loud", !!cutoff && lv > cutoff);
   }
   function send(msg) {
     if (S.ws && S.ws.readyState === WebSocket.OPEN) S.ws.send(JSON.stringify(msg));
@@ -121,6 +129,7 @@
         S.persona = p;
         S.voice = null;
         localStorage.setItem("mi_persona", p.id);
+        voiceHint();
         renderPersonas();
       });
       box.appendChild(b);
@@ -165,10 +174,15 @@
       case "plan": onPlan(m); break;
       case "turn": onTurn(m); break;
       case "your_turn": onYourTurn(m); break;
-      case "transcript": onWhisperText(m.text); break;
+      case "transcript": onWhisperText(m); break;
       case "transcribe_failed":
-        notice("Whisper could not transcribe that (" + m.reason + "). Type this answer instead.");
-        switchMode("type");
+        sttNote("error", m.reason);
+        if (S.mode === "record") {
+          notice("Whisper could not transcribe that (" + m.reason + "). Type this answer instead.");
+          switchMode("type");
+        } else {
+          notice("That answer could not be turned into text (" + m.reason + "). Please say it again.");
+        }
         beginAnswer();
         break;
       case "finished":
@@ -272,7 +286,11 @@
   function pickVoice() {
     return P.voiceFor(S.persona, speechSynthesis.getVoices());
   }
-  if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => { S.voice = null; };
+  function voiceHint() {
+    const voices = "speechSynthesis" in window ? speechSynthesis.getVoices() : [];
+    $("voice-hint").hidden = !voices.length || P.isNatural(pickVoice());
+  }
+  if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => { S.voice = null; voiceHint(); };
 
   function utter(text) {
     const u = new SpeechSynthesisUtterance(text);
@@ -328,19 +346,84 @@
   async function openMic() {
     if (S.stream) return true;
     try {
-      S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      S.stream = await navigator.mediaDevices.getUserMedia(
+        { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch (e) {
       notice("The microphone is blocked or missing (" + e.name + "), so this session uses typing.");
       switchMode("type");
       return false;
     }
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    S.ctx = ctx;
+    try { await ctx.resume(); } catch (e) { /* ignore */ }
     const src = ctx.createMediaStreamSource(S.stream);
     S.analyser = ctx.createAnalyser();
     S.analyser.fftSize = 1024;
     S.levelBuf = new Float32Array(S.analyser.fftSize);
     src.connect(S.analyser);
+    // The recorder for Whisper: raw samples, so silences can be measured and trimmed here.
+    try {
+      await ctx.audioWorklet.addModule("/static/recorder-worklet.js");
+      const node = new AudioWorkletNode(ctx, "answer-recorder");
+      node.port.onmessage = (ev) => keepSamples(ev.data);
+      const mute = ctx.createGain();
+      mute.gain.value = 0;
+      src.connect(node);
+      node.connect(mute);
+      mute.connect(ctx.destination);
+      S.pcmOk = !!A;
+    } catch (e) {
+      S.pcmOk = false;
+      status("Recording for Whisper is not available here, so the browser's text is used.");
+    }
+    await calibrate();
     return true;
+  }
+
+  // Measure the room's own noise, so quiet speech still counts as sound.
+  function calibrate() {
+    return new Promise((resolve) => {
+      const levels = [];
+      const h = setInterval(() => levels.push(level()), 50);
+      setTimeout(() => {
+        clearInterval(h);
+        if (levels.length) S.floor = A ? A.noiseFloor(levels) : Math.min(...levels);
+        status("Mic ready. Room noise " + S.floor.toFixed(4) + ", sound above " + soundLevel().toFixed(4) + ".");
+        resolve();
+      }, CALIBRATE_MS);
+    });
+  }
+
+  function soundLevel() {
+    return A ? A.threshold(S.floor) : Math.max(0.006, S.floor * 2.5);
+  }
+
+  // Samples from the worklet. While you answer, all of them are kept; otherwise only the last
+  // PRE_ROLL_MS, so a barge-in keeps its first words.
+  function keepSamples(chunk) {
+    S.pcm.push(chunk);
+    S.pcmLen += chunk.length;
+    if (!S.pcmOn) {
+      const keep = (S.ctx.sampleRate * PRE_ROLL_MS) / 1000;
+      while (S.pcm.length > 1 && S.pcmLen - S.pcm[0].length > keep) S.pcmLen -= S.pcm.shift().length;
+    }
+  }
+
+  function startPcm(keepPreRoll) {
+    if (!keepPreRoll) { S.pcm = []; S.pcmLen = 0; }
+    S.pcmOn = S.pcmOk;
+  }
+
+  // The answer as 16 kHz WAV with long silences cut, plus how much of it was sound.
+  function takeAnswerAudio() {
+    S.pcmOn = false;
+    const all = new Float32Array(S.pcmLen);
+    let o = 0;
+    for (const c of S.pcm) { all.set(c, o); o += c.length; }
+    S.pcm = []; S.pcmLen = 0;
+    const mono = A.downsample(all, S.ctx.sampleRate);
+    const voicedMs = A.voicedMs(mono);
+    return { wav: A.encodeWav(A.trimSilence(mono)), voicedMs };
   }
 
   function level() {
@@ -402,6 +485,7 @@
         status("You started talking, so the interviewer stopped.");
         S.resultsBase = Math.max(0, e.results.length - 1); // keep what you just said
         startAnswerClock();
+        startPcm(true);
         S.phase = "answering";
         setAnswering(true);
         micState("Listening", true);
@@ -431,9 +515,10 @@
     S.serverMs = undefined;
     S.lastActivity = now();
     S.heardSomething = false;
+    S.loudMs = 0;
   }
 
-  async function beginAnswer() {
+  async function beginAnswer(keepPreRoll) {
     if (!S.pendingTurn || S.phase === "finished" || S.phase === "stopped") return;
     S.phase = "answering";
     startAnswerClock();
@@ -450,6 +535,9 @@
       S.carried = "";
       S.resultsBase = S.results.length;
       startRecognition();
+      startPcm(false);
+    } else if (S.pcmOk) {
+      startPcm(!!keepPreRoll);
     } else {
       S.chunks = [];
       S.recorder = new MediaRecorder(S.stream);
@@ -466,11 +554,13 @@
 
   function tick() {
     const t = now();
+    const step = S.lastTick ? Math.min(500, t - S.lastTick) : TICK_MS;
+    S.lastTick = t;
     const lv = level();
     // The room's own noise: follows quiet moments down at once and creeps up slowly.
-    S.floor = Math.min(lv, S.floor + 0.0002);
-    const loud = lv > Math.max(LEVEL_THRESHOLD, S.floor * 3);
-    meter(S.phase === "answering" ? lv : 0);
+    S.floor = Math.min(lv, S.floor + 0.00005);
+    const loud = lv > soundLevel();
+    meter(["answering", "speaking"].includes(S.phase) ? lv : 0, soundLevel());
 
     if (S.mode === "record" && S.phase === "speaking") {
       // You talking over the interviewer: sustained sound, not a blip.
@@ -479,20 +569,24 @@
         S.loudSince = 0;
         stopSpeaking();
         status("You started talking, so the interviewer stopped.");
-        beginAnswer();
+        beginAnswer(true);
       }
       return;
     }
     if (S.phase !== "answering" || S.mode === "type") { pauseMeter(0, false); return; }
-    // Any sound counts as still talking: an "umm" or a breath keeps your turn open.
+    // Any sound counts as still talking: an "umm" or a breath keeps your turn open, even when
+    // the browser's recognition has stalled.
     if (loud) {
       S.lastActivity = t;
       S.marks.speech_end = t;
-      if (S.mode === "record") S.heardSomething = true;
+      S.loudMs += step;
+      if (S.loudMs >= VOICED_MS) S.heardSomething = true;
     }
-    const text = S.mode === "speech" ? heardText() : null;
+    let text = S.mode === "speech" ? heardText() : null;
+    // The browser heard nothing but the mic did: Whisper gets the recording, so end on sound alone.
+    if (S.mode === "speech" && !text && S.pcmOk) text = null;
     const silentForMs = t - S.lastActivity;
-    const heard = S.mode === "speech" ? !!text : S.heardSomething;
+    const heard = text ? true : S.heardSomething;
     pauseMeter(heard ? T.pauseProgress({ text, silentForMs, holding: S.holding }) : 0, S.holding && heard);
     if (T.shouldEndTurn({ text, silentForMs, holding: S.holding, heardSomething: S.heardSomething })) endTurn();
   }
@@ -504,12 +598,22 @@
     setAnswering(false);
     pauseMeter(0, false);
     micState("Sent", false);
-    if (S.mode === "speech") {
-      const text = heardText();
-      S.carried = "";
-      S.resultsBase = S.results.length;
+    const text = S.mode === "speech" ? heardText() : "";
+    if (S.mode === "speech") { S.carried = ""; S.resultsBase = S.results.length; }
+    if (S.mode !== "type" && S.pcmOk) {
+      const { wav, voicedMs } = takeAnswerAudio();
+      if (!text && voicedMs < 300) { S.phase = "answering"; beginAnswer(); return; }
+      S.phase = "sending";
+      ivState("thinking");
+      liveText(text ? text + " ..." : "Turning your answer into text...");
+      send({ type: "transcribe", audio: bytesToBase64(wav), mime: "audio/wav", browser_text: text,
+             voiced_ms: Math.round(voicedMs) });
+    } else if (S.mode === "speech") {
       if (!text) { S.phase = "answering"; beginAnswer(); return; }
       S.marks.text_ready = now();
+      S.source = "browser";
+      S.fallback = "error";
+      sttNote("error");
       submit(text);
     } else if (S.mode === "record") {
       S.phase = "sending";
@@ -524,10 +628,43 @@
     }
   }
 
-  function onWhisperText(text) {
+  function bytesToBase64(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+
+  const FALLBACK_TEXT = {
+    silence: "almost no sound was recorded",
+    limit: "the Whisper limit was reached",
+    error: "Whisper was not available",
+    invented: "Whisper's text looked invented",
+    mismatch: "Whisper's text did not match what you said",
+  };
+
+  // The small note under your words when an answer used the browser's text instead of Whisper's.
+  function sttNote(fallback, reason) {
+    const el = $("stt-note");
+    if (!fallback) { el.hidden = true; return; }
+    el.textContent = "Browser text used: " + (reason || FALLBACK_TEXT[fallback] || fallback);
+    el.hidden = false;
+    status("Answer used the browser's text (" + fallback + ").");
+  }
+
+  function onWhisperText(m) {
     S.marks.text_ready = now();
-    if (!text) { liveText(""); notice("Whisper heard nothing. Try again."); beginAnswer(); return; }
-    submit(text);
+    S.source = m.source || "whisper";
+    S.fallback = m.fallback || null;
+    sttNote(m.fallback, m.reason);
+    if (!m.text) {
+      liveText("");
+      notice(m.fallback === "silence" ? "I did not catch any sound. Try again, a little closer to the mic."
+                                      : "Nothing was heard. Try again.");
+      beginAnswer();
+      return;
+    }
+    notice("");
+    submit(m.text);
   }
 
   function submit(text) {
@@ -543,6 +680,7 @@
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
     if (S.rec && S.recOn) { try { S.rec.abort(); } catch (e) { /* ignore */ } }
     if (S.recorder && S.recorder.state === "recording") S.recorder.stop();
+    S.pcmOn = false;
     micState("Mic off", false);
     meter(0);
     pauseMeter(0, false);
@@ -572,7 +710,8 @@
     if (g.reply === undefined || S.marks.sent_timing) return;
     if (S.voiceOn && S.mode !== "type" && S.marks.first_audio === undefined) return;
     S.marks.sent_timing = true;
-    send({ type: "timing", ...g, server: S.serverMs, turn_id: S.lastTurnId, mode: S.mode });
+    send({ type: "timing", ...g, server: S.serverMs, turn_id: S.lastTurnId, mode: S.mode,
+           source: S.mode === "type" ? "typed" : S.source, fallback: S.mode === "type" ? undefined : S.fallback || undefined });
   }
 
   function toBase64(blob) {
@@ -726,6 +865,7 @@
     const data = {};
     for (const k of REMEMBER) data[k] = fd.get(k);
     data.practice_test = fd.get("practice_test") === "on";
+    data.interviewer = firstName(S.persona.name);
     const file = form.elements.resume.files[0];
     if (file) data.resume = { name: file.name, data: await toBase64(file) };
     goLive();

@@ -109,6 +109,9 @@ def decide(label: str, *, counters: dict[str, int], abuse_count: int, active_sec
     Kept as a plain function so every rule can be tested on its own.
     """
     finished = "answered" if label == "complete" else "timed_out"
+    if label == "check_in":
+        # A mic check or a request for a moment: answer it and wait. No counter, no time rule.
+        return "acknowledge", None
     if label == "abuse_or_unrelated" and abuse_count >= 2:
         return "end", None
     if active_seconds >= _wrap_at_seconds(length_minutes):
@@ -174,9 +177,11 @@ def build_graph(deps: Deps | None = None, checkpointer=None):
         now = deps.clock()
         s, p = state["setup"], state["plan"]
         first = s["candidate_name"].split()[0]
-        text = (f"Hi {first}. This is a {s['length_minutes']} minute {p['round_type'].replace('_', ' ')} round "
+        me = (s.get("interviewer_name") or "").strip()
+        hello = f"Hi {first}, I am {me}. Thanks for making the time." if me else f"Hi {first}. Thanks for making the time."
+        text = (f"{hello} This is a {s['length_minutes']} minute {p['round_type'].replace('_', ' ')} round "
                 f"for the {s['target_role']} role at {s['company']}, with {len(p['questions'])} questions. "
-                f"Take your time, and ask if anything is unclear.")
+                f"Take your time, and ask me if anything is unclear.")
         return {"transcript": [_turn(state, 0, "interviewer", "intro", text, now, by="code")], "last_turn_at": now}
 
     def ask(state: InterviewState) -> dict[str, Any]:
@@ -211,7 +216,8 @@ def build_graph(deps: Deps | None = None, checkpointer=None):
         rec["seconds"], rec["last_label"] = round(q_seconds, 1), result.label
         if status:
             rec["status"] = status
-        turn = _turn(state, 0, "candidate", "answer", answer, now, q["bank_id"], triage=result)
+        kind = "check_in" if result.label == "check_in" else "answer"  # check_ins are never graded
+        turn = _turn(state, 0, "candidate", kind, answer, now, q["bank_id"], triage=result)
         return {"transcript": [turn], "questions": records, "abuse_count": abuse, "route": route,
                 "last_triage": result.model_dump(), "active_seconds": active, "question_seconds": q_seconds,
                 "last_turn_at": now}
@@ -254,6 +260,9 @@ def build_graph(deps: Deps | None = None, checkpointer=None):
     def repeat(state: InterviewState) -> dict[str, Any]:
         # Word for word, no model, and it does not count as a clarification.
         return _interviewer_turn(state, "repeat", _question(state)["text"])
+
+    def acknowledge(state: InterviewState) -> dict[str, Any]:
+        return _interviewer_turn(state, "acknowledge", say.check_in_line(state.get("answer") or ""))
 
     def redirect(state: InterviewState) -> dict[str, Any]:
         return _interviewer_turn(state, "redirect", f"{say.REDIRECT_LINE} {_question(state)['text']}")
@@ -302,7 +311,7 @@ def build_graph(deps: Deps | None = None, checkpointer=None):
     for name, fn in [("confirm_company", confirm_company), ("plan", plan), ("intro", intro), ("ask", ask),
                      ("wait_for_answer", wait_for_answer), ("triage", triage), ("follow_up", follow_up),
                      ("clarify", clarify), ("nudge", nudge), ("reask", reask), ("repeat", repeat),
-                     ("redirect", redirect), ("move_on", move_on), ("wrap_up", wrap_up),
+                     ("redirect", redirect), ("acknowledge", acknowledge), ("move_on", move_on), ("wrap_up", wrap_up),
                      ("wait_for_closing", wait_for_closing), ("closing", closing), ("end", end)]:
         g.add_node(name, fn)
 
@@ -313,8 +322,9 @@ def build_graph(deps: Deps | None = None, checkpointer=None):
     g.add_edge("ask", "wait_for_answer")
     g.add_edge("wait_for_answer", "triage")
     g.add_conditional_edges("triage", lambda s: s["route"],
-                            ["follow_up", "clarify", "nudge", "reask", "repeat", "redirect", "move_on", "wrap_up", "end"])
-    for name in ("follow_up", "clarify", "nudge", "reask", "repeat", "redirect"):
+                            ["follow_up", "clarify", "nudge", "reask", "repeat", "redirect", "acknowledge", "move_on",
+                             "wrap_up", "end"])
+    for name in ("follow_up", "clarify", "nudge", "reask", "repeat", "redirect", "acknowledge"):
         g.add_edge(name, "wait_for_answer")
     g.add_conditional_edges("move_on",
                             lambda s: "ask" if s["q_index"] < len(s["plan"]["questions"]) and

@@ -46,6 +46,11 @@ def clean(row: dict[str, Any]) -> dict[str, Any]:
     for k in ("turn_id", "mode"):
         if isinstance(row.get(k), str):
             out[k] = row[k][:40]
+    # Where the answer's text came from, and why Whisper was not used (only known values).
+    if row.get("source") in ("whisper", "browser", "none", "typed"):
+        out["source"] = row["source"]
+    if row.get("fallback") in ("silence", "limit", "error", "invented", "mismatch"):
+        out["fallback"] = row["fallback"]
     return out
 
 
@@ -89,4 +94,17 @@ def summary_lines(rows: list[dict[str, Any]]) -> list[str]:
     for k in GAPS:
         if k in s:
             lines.append(f"  {GAP_NAMES[k]}: {s[k]['median'] / 1000:.2f} s, {s[k]['p90'] / 1000:.2f} s")
+    spoken = [r for r in rows if r.get("source") in ("whisper", "browser", "none")]
+    if spoken:
+        fell = [r for r in spoken if r.get("fallback")]
+        why = ", ".join(f"{n} {k}" for k, n in sorted(_count(r["fallback"] for r in fell).items()))
+        lines.append(f"  Whisper text used for {len(spoken) - len(fell)} of {len(spoken)} spoken answers"
+                     + (f" (browser text for the rest: {why})" if fell else ""))
     return lines
+
+
+def _count(items) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for i in items:
+        out[i] = out.get(i, 0) + 1
+    return out

@@ -899,6 +899,8 @@ def cmd_evals_run(args: argparse.Namespace) -> int:
     from app.storage.supabase_store import StoreError
 
     parts = [args.only] if args.only else list(runner.PARTS)
+    if parts == ["tone"]:
+        parts = ["follow_up", "tone"]  # tone is read from the follow-ups
     chats = _eval_chats()
     previous = runner.list_runs()
     run = runner.new_run(parts)
@@ -908,13 +910,15 @@ def cmd_evals_run(args: argparse.Namespace) -> int:
 
     with runner.no_tracing():
         if "triage" in parts:
-            print("Triage: 40 answers...")
+            print(f"Triage: {len(runner.load_cases('triage')['cases'])} answers...")
             run["parts"]["triage"] = runner.run_triage(chats["triage"], progress=progress)
         if "follow_up" in parts:
             print("Follow-ups: 20 answers, each judged...")
             run["parts"]["follow_up"] = runner.run_follow_up(chats["interviewer"], chats["judge"], progress=progress)
+            if "tone" in parts:
+                run["parts"]["tone"] = runner.tone_from(run["parts"]["follow_up"])
         if "judge_check" in parts:
-            print("Judge check: 8 fixed lines...")
+            print("Judge check: fixed lines...")
             run["parts"]["judge_check"] = runner.run_judge_check(chats["judge"], progress=progress)
         if "contests" in parts:
             print("Contested scores...")
@@ -1317,7 +1321,7 @@ def main(argv: list[str] | None = None) -> int:
     ev = sub.add_parser("evals", help="Evals for triage, follow-ups and contested scores (step 3.3)")
     ev_sub = ev.add_subparsers(dest="evals_command", required=True)
     er = ev_sub.add_parser("run", help="Run the evals on the real models, save and compare with the last run")
-    er.add_argument("--only", choices=["triage", "follow_up", "judge_check", "contests"], default=None)
+    er.add_argument("--only", choices=["triage", "follow_up", "judge_check", "tone", "contests"], default=None)
     er.set_defaults(func=cmd_evals_run)
     ev_sub.add_parser("runs", help="List saved eval runs with their scores").set_defaults(func=cmd_evals_runs)
     es = ev_sub.add_parser("show", help="Show one run (default the last)")

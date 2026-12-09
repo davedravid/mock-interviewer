@@ -193,3 +193,7 @@ label.file input { padding: 8px; background: #fafbfc; border-style: dashed; }
   .dock-btn span { display: none; }
   .score-row { grid-template-columns: 90px repeat(5, minmax(0, 1fr)); }
 }
+
+/* Whisper fallback note and a meter that lights up on sound */
+.stt-note{margin-top:8px;font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:5px 9px}
+.meter.loud i{background:#16a34a}

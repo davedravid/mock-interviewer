@@ -44,8 +44,9 @@ def perfect_triage(text):
     return {"label": case_for(text)["expected"], "reason": "fake", "missing": []}
 
 
-def judge_says(targets_gap=True, one_ask=True):
-    return lambda: ScriptChat(lambda _: {"targets_gap": targets_gap, "one_ask": one_ask, "reason": "fake"})
+def judge_says(targets_gap=True, one_ask=True, neutral=True):
+    return lambda: ScriptChat(lambda _: {"targets_gap": targets_gap, "one_ask": one_ask, "neutral": neutral,
+                                         "acknowledges": True, "reason": "fake"})
 
 
 @pytest.fixture
@@ -58,9 +59,9 @@ def dirs(tmp_path, monkeypatch):
 # --- the cases themselves ------------------------------------------------------------------------
 
 
-def test_forty_triage_cases_cover_every_label_with_real_bank_questions():
-    assert len(TRIAGE) == 40
-    assert len({c["id"] for c in TRIAGE}) == 40
+def test_the_triage_cases_cover_every_label_with_real_bank_questions():
+    assert len(TRIAGE) == 46
+    assert len({c["id"] for c in TRIAGE}) == 46
     labels = {c["expected"] for c in TRIAGE}
     assert set(MODEL_LABELS) - {"empty"} <= labels
     assert {"empty", "repeat_request", "too_long"} <= labels
@@ -75,6 +76,9 @@ def test_code_cases_are_decided_by_code_and_the_rest_reach_the_model():
         decided = code_triage(runner.case_answer(c))
         if c["expected"] in ("empty", "repeat_request", "too_long"):
             assert decided and decided.label == c["expected"], c["id"]
+        elif c["expected"] == "check_in":
+            # plain mic checks are caught in code; other wordings go to the model
+            assert decided is None or decided.label == "check_in", c["id"]
         else:
             assert decided is None, c["id"]
     for c in TRIAGE:
@@ -111,8 +115,9 @@ def test_judge_checks_hold_every_known_two_ask_line_from_the_tests():
 def test_a_perfect_triage_model_scores_100():
     chat = ScriptChat(perfect_triage)
     part = runner.run_triage(lambda: chat)
-    assert part["score"] == 100.0 and part["right"] == 40
-    assert len(chat.calls) == 35  # the 5 code cases never reach the model
+    assert part["score"] == 100.0 and part["right"] == 46
+    assert len(chat.calls) == 37  # the 9 code cases (5, plus 4 plain mic checks) never reach the model
+    assert part["per_label"]["check_in"] == {"right": 6, "total": 6, "score": 100.0}
     assert part["per_label"]["vague_or_shallow"] == {"right": 8, "total": 8, "score": 100.0}
 
 
@@ -126,7 +131,7 @@ def test_triage_misses_are_counted_per_label_and_accept_lists_count_as_right():
         return {"label": c["expected"]}
 
     part = runner.run_triage(lambda: ScriptChat(reply))
-    assert part["right"] == 39 and part["score"] == 97.5
+    assert part["right"] == 45 and part["score"] == 97.8
     assert part["per_label"]["vague_or_shallow"]["right"] == 7
     [miss] = [i for i in part["items"] if not i["right"]]
     assert (miss["id"], miss["expected"], miss["got"]) == ("tr-09", "vague_or_shallow", "complete")
@@ -137,8 +142,8 @@ def test_triage_misses_are_counted_per_label_and_accept_lists_count_as_right():
 
 def test_follow_ups_pass_only_when_they_hit_the_gap_with_one_ask():
     interviewer = FakeChat("What did you personally decide?")
-    verdicts = iter([{"targets_gap": True, "one_ask": True}] * 18 + [{"targets_gap": False, "one_ask": True},
-                                                                      {"targets_gap": True, "one_ask": False}])
+    ok = {"targets_gap": True, "one_ask": True, "neutral": True}
+    verdicts = iter([ok] * 18 + [{**ok, "targets_gap": False}, {**ok, "one_ask": False}])
     judge = ScriptChat(lambda _: next(verdicts))
     part = runner.run_follow_up(lambda: interviewer, lambda: judge)
     assert part["judged"] == 20 and part["score"] == 90.0
@@ -151,7 +156,8 @@ def test_follow_ups_pass_only_when_they_hit_the_gap_with_one_ask():
 
 
 def test_a_judge_that_cannot_answer_is_left_out_not_counted_as_a_fail():
-    replies = iter(["not json", "still not json"] + [json.dumps({"targets_gap": True, "one_ask": True})] * 40)
+    replies = iter(["not json", "still not json"]
+                   + [json.dumps({"targets_gap": True, "one_ask": True, "neutral": True})] * 40)
     judge = ScriptChat(lambda _: next(replies))
     part = runner.run_follow_up(lambda: FakeChat("What did you personally decide?"), lambda: judge)
     assert part["judge_failed"] == 1 and part["judged"] == 19 and part["score"] == 100.0
@@ -160,10 +166,35 @@ def test_a_judge_that_cannot_answer_is_left_out_not_counted_as_a_fail():
 
 def test_judge_check_reports_whether_the_known_gap_is_caught():
     part = runner.run_judge_check(judge_says(one_ask=False))
-    assert part["judged"] == 8 and part["known_gap_caught"] is True
-    assert part["score"] == round(100 * 5 / 8, 1)
+    assert part["judged"] == 14 and part["known_gap_caught"] is True
+    assert part["score"] == round(100 * 5 / 14, 1)  # only the five two-ask lines
     part = runner.run_judge_check(judge_says(one_ask=True))
-    assert part["known_gap_caught"] is False and part["score"] == round(100 * 3 / 8, 1)
+    # the three plain one-ask lines and the two neutral acknowledgements; the four judging lines are missed
+    assert part["known_gap_caught"] is False and part["score"] == round(100 * 5 / 14, 1)
+    missed = {i["id"] for i in part["items"] if not i["right"]}
+    assert {"jc-11", "jc-12", "jc-13", "jc-14"} <= missed
+
+
+def test_tone_counts_the_lines_the_judge_calls_judging():
+    interviewer = FakeChat("Thanks, so you started with the data. What did you personally decide?")
+    ok = {"targets_gap": True, "one_ask": True, "neutral": True, "acknowledges": True}
+    verdicts = iter([ok] * 18 + [{**ok, "neutral": False}, {**ok, "acknowledges": False}])
+    judge = ScriptChat(lambda _: next(verdicts))
+    follow = runner.run_follow_up(lambda: interviewer, lambda: judge)
+    tone = runner.tone_from(follow)
+    assert tone["judged"] == 20 and tone["score"] == 95.0 and tone["acknowledges"] == 95.0
+    assert [i["id"] for i in tone["items"] if not i["neutral"]] == [FOLLOW["cases"][18]["id"]]
+    assert "Warm but neutral follow-ups: 95.0%" in runner.summary_text({"run_id": "x", "prompt_versions": {},
+                                                                       "parts": {"tone": tone}})
+
+
+def test_a_praising_follow_up_is_never_used_even_when_the_model_insists():
+    from app.interview.interviewer import FALLBACK_FOLLOW_UP
+
+    interviewer = FakeChat("Great point. What did you personally decide?")
+    judge = judge_says()
+    follow = runner.run_follow_up(lambda: interviewer, judge)
+    assert all(i["follow_up"] == FALLBACK_FOLLOW_UP and i["code_neutral"] for i in follow["items"])
 
 
 # --- contested scores ---------------------------------------------------------------------------------
@@ -319,7 +350,8 @@ def fake_cli(dirs, monkeypatch):
 def test_evals_run_saves_a_run_writes_a_spot_check_and_compares_with_the_last(fake_cli, capsys, dirs):
     assert cli.main(["evals", "run"]) == 0
     out = capsys.readouterr().out
-    assert "Triage labels: 100.0% (40 of 40 right)" in out
+    assert "Triage labels: 100.0% (46 of 46 right)" in out
+    assert "Warm but neutral follow-ups: 100.0% neutral of 20 judged" in out
     assert "Follow-ups (gap and one ask): 100.0% of 20 judged" in out
     assert "Contested scores: no contested scores yet" in out
     assert "evals spotcheck" in out

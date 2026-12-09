@@ -170,11 +170,11 @@ def test_off_topic_steers_back_to_the_question_and_never_asks_about_the_off_topi
     s.say("I would cut the onboarding form to three fields and A/B test it on activation.")
     line = s.last()
     assert line["kind"] == "follow_up" and line["by"] == "code"
-    assert line["text"] == f"Let's come back to the question. {s.question_text(0)}"
+    assert line["text"] == f"{say.OFF_TOPIC_PREFIX} {s.question_text(0)}"
     assert "form" not in line["text"].lower()
     assert s.interviewer.calls == []  # no model, so it cannot chase the off-topic content
     s.say("Still about onboarding forms.")
-    assert s.last()["text"].startswith("Let's come back to the question.")
+    assert s.last()["text"].startswith(say.OFF_TOPIC_PREFIX)
     s.say("More about forms.")
     assert s.last()["kind"] == "ask" and s.last()["question_id"] == "ps-02"  # two follow-ups, then move on
 

@@ -1,6 +1,6 @@
 """Phase 4: the voice page's server side, over a real WebSocket with fake models. Costs nothing.
 
-The browser parts (speech, silence rules, barge-in) are tested in tests/js (turn.test.js, personas.test.js),
+The browser parts (speech, silence rules, barge-in) are tested in tests/js (turn.test.js, personas.test.js, audio.test.js),
 run by test_turn_rules_in_node below.
 """
 
@@ -108,7 +108,7 @@ def test_the_page_and_its_scripts_are_served():
     client = TestClient(app)
     page = client.get("/")
     assert page.status_code == 200 and "/static/app.js" in page.text and "/static/turn.js" in page.text
-    for name in ("app.js", "turn.js", "personas.js", "style.css"):
+    for name in ("app.js", "turn.js", "personas.js", "audio.js", "recorder-worklet.js", "style.css"):
         assert client.get(f"/static/{name}").status_code == 200
     assert client.get("/health").json() == {"status": "ok", "phase": 4}
 
@@ -164,7 +164,7 @@ def test_a_long_typed_answer_arrives_whole(world):
     mine = next(m for m in got if m["type"] == "turn" and m["speaker"] == "candidate")
     assert mine["text"] == long_answer  # not cut
     # the graph treats it the way it treats any long answer: "let me stop you there"
-    assert any(m["type"] == "turn" and m["text"].startswith("Let me stop you there") for m in got)
+    assert any(m["type"] == "turn" and m["text"].startswith("Sorry to cut in") for m in got)
 
 
 def test_a_bad_setup_is_refused_with_the_reason(world):
@@ -240,25 +240,62 @@ def test_one_page_runs_one_session(world):
 def test_recorded_audio_goes_to_whisper_and_comes_back_as_text(world, monkeypatch):
     sent = {}
 
-    def fake(audio, filename):
-        sent.update(audio=audio, filename=filename)
+    def fake(audio, filename, prompt=""):
+        sent.update(audio=audio, filename=filename, prompt=prompt)
         return "I would start with the users."
 
-    monkeypatch.setattr(routes, "transcribe", fake)
+    monkeypatch.setattr(routes, "transcribe_fn", lambda: fake)
     with TestClient(app).websocket_connect("/ws") as ws:
-        ws.send_json({"type": "transcribe", "audio": base64.b64encode(b"webm bytes").decode(), "mime": "audio/webm;codecs=opus"})
-        assert ws.receive_json() == {"type": "transcript", "text": "I would start with the users."}
-    assert sent == {"audio": b"webm bytes", "filename": "answer.webm"}
+        ws.send_json({"type": "transcribe", "audio": base64.b64encode(b"wav bytes").decode(), "mime": "audio/wav",
+                      "browser_text": "I would start with the users", "voiced_ms": 2500})
+        assert ws.receive_json() == {"type": "transcript", "text": "I would start with the users.", "source": "whisper"}
+    assert sent["audio"] == b"wav bytes" and sent["filename"] == "answer.wav"
 
 
-def test_a_whisper_failure_is_reported_so_the_page_can_switch_to_typing(world, monkeypatch):
-    def broken(audio, filename):
+def test_a_silent_recording_never_reaches_whisper(world, monkeypatch):
+    def never(*a, **k):
+        raise AssertionError("Whisper was called on silence")
+
+    monkeypatch.setattr(routes, "transcribe_fn", lambda: never)
+    with TestClient(app).websocket_connect("/ws") as ws:
+        ws.send_json({"type": "transcribe", "audio": base64.b64encode(b"x").decode(), "mime": "audio/wav",
+                      "browser_text": "", "voiced_ms": 120})
+        got = ws.receive_json()
+    assert got["text"] == "" and got["source"] == "none" and got["fallback"] == "silence"
+
+
+def test_invented_whisper_text_falls_back_to_the_browser_text(world, monkeypatch):
+    monkeypatch.setattr(routes, "transcribe_fn", lambda: (lambda *a, **k: "Thank you for watching."))
+    with TestClient(app).websocket_connect("/ws") as ws:
+        ws.send_json({"type": "transcribe", "audio": base64.b64encode(b"x").decode(), "mime": "audio/wav",
+                      "browser_text": "we cut scope to ship on time", "voiced_ms": 3000})
+        got = ws.receive_json()
+    assert got["text"] == "we cut scope to ship on time" and got["source"] == "browser"
+    assert got["fallback"] == "invented" and "invented" in got["reason"]
+
+
+def test_a_whisper_limit_falls_back_to_the_browser_text_and_says_why(world, monkeypatch):
+    def limited(*a, **k):
+        raise models.TranscribeError("groq:whisper answered 429")
+
+    monkeypatch.setattr(routes, "transcribe_fn", lambda: limited)
+    with TestClient(app).websocket_connect("/ws") as ws:
+        ws.send_json({"type": "transcribe", "audio": base64.b64encode(b"x").decode(), "mime": "audio/wav",
+                      "browser_text": "I led the pricing change", "voiced_ms": 3000})
+        got = ws.receive_json()
+    assert got["text"] == "I led the pricing change" and got["fallback"] == "limit"
+
+
+def test_a_whisper_failure_with_no_browser_text_switches_the_page_to_typing(world, monkeypatch):
+    def broken(*a, **k):
         raise models.TranscribeError("groq:whisper answered 503")
 
-    monkeypatch.setattr(routes, "transcribe", broken)
+    monkeypatch.setattr(routes, "transcribe_fn", lambda: broken)
     with TestClient(app).websocket_connect("/ws") as ws:
-        ws.send_json({"type": "transcribe", "audio": base64.b64encode(b"x").decode(), "mime": "audio/webm"})
-        assert ws.receive_json() == {"type": "transcribe_failed", "reason": "groq:whisper answered 503"}
+        ws.send_json({"type": "transcribe", "audio": base64.b64encode(b"x").decode(), "mime": "audio/webm",
+                      "voiced_ms": 3000})
+        got = ws.receive_json()
+    assert got["type"] == "transcribe_failed" and got["reason"] == "Whisper failed"
 
 
 class FakeHttp:
@@ -297,6 +334,15 @@ def test_timing_keeps_only_known_gaps_and_summarises_median_and_p90(tmp_path):
     assert s["reply"] == {"turns": 10, "median": 500, "p90": 900}
 
 
+def test_timing_keeps_where_the_text_came_from_and_counts_the_fallbacks(tmp_path):
+    row = timing.record("s3", {"reply": 900, "source": "browser", "fallback": "limit", "detail": "x"}, folder=tmp_path)
+    assert row == {"reply": 900, "source": "browser", "fallback": "limit"}
+    assert timing.clean({"source": "evil", "fallback": "evil"}) == {}
+    timing.record("s3", {"reply": 800, "source": "whisper"}, folder=tmp_path)
+    lines = timing.summary_lines(timing.load("s3", folder=tmp_path))
+    assert lines[-1] == "  Whisper text used for 1 of 2 spoken answers (browser text for the rest: 1 limit)"
+
+
 # --- the shared ending ------------------------------------------------------------------------------
 
 
@@ -318,6 +364,6 @@ def test_finish_session_writes_through_say_not_print(capsys, monkeypatch):
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node is not installed")
 def test_turn_rules_and_personas_in_node():
     folder = Path(__file__).resolve().parent / "js"
-    tests = [str(folder / "turn.test.js"), str(folder / "personas.test.js")]
+    tests = [str(folder / "turn.test.js"), str(folder / "personas.test.js"), str(folder / "audio.test.js")]
     r = subprocess.run(["node", "--test", *tests], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr

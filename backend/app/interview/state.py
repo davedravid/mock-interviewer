@@ -21,15 +21,18 @@ Label = Literal[
     "complete", "vague_or_shallow", "off_topic", "too_long", "dont_know", "clarifying_question",
     "skip_request", "abuse_or_unrelated", "empty",
     "repeat_request",  # handled in code, never by the model
+    "check_in",  # "can you hear me", "one second": code first, the model for other wordings
 ]
 MODEL_LABELS = (
     "complete", "vague_or_shallow", "off_topic", "too_long", "dont_know", "clarifying_question",
-    "skip_request", "abuse_or_unrelated", "empty",
+    "skip_request", "abuse_or_unrelated", "empty", "check_in",
 )
 
 TurnKind = Literal[
     "intro", "ask", "answer", "follow_up", "clarify", "nudge", "reask", "repeat", "redirect",
     "move_on", "wrap_up", "closing_answer", "closing", "end",
+    "check_in",     # the candidate checking the line or asking for a moment (never graded)
+    "acknowledge",  # the interviewer's reply to a check_in
 ]
 
 Status = Literal["planning", "interviewing", "wrapping_up", "done", "ended_early"]

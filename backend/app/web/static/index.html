@@ -56,6 +56,8 @@
             <svg class="i" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             Hear a sample
           </button>
+          <p id="voice-hint" class="hint" hidden>This browser has no natural voices, so the interviewer sounds robotic.
+            Microsoft Edge has the softest voices.</p>
           <label class="check"><input name="practice_test" type="checkbox"> Practice test, not counted in your skills</label>
           <button type="submit" id="start" class="primary big">Start the interview</button>
           <p class="hint">Use Chrome or Edge. The page asks for your microphone when you start. Headphones keep the
@@ -103,6 +105,7 @@
               <div id="meter" class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
             </div>
             <div id="live-text" class="live-text empty">Your words show here as you speak.</div>
+            <div id="stt-note" class="stt-note" role="status" hidden></div>
             <div id="pause" class="pause" hidden>
               <div class="pause-label"><span id="pause-text">Pausing</span><span class="hint-inline">Keep talking to carry on</span></div>
               <div class="bar"><div id="pause-fill"></div></div>
@@ -181,6 +184,7 @@
   </main>
   <script src="/static/turn.js"></script>
   <script src="/static/personas.js"></script>
+  <script src="/static/audio.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

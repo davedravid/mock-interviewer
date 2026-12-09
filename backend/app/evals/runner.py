@@ -5,15 +5,20 @@ real models. A unit test checks the code with fake models and must always
 pass; an eval measures how often the models get it right, as a percentage
 that can go up or down when a prompt or model changes.
 
-Four parts:
+Five parts:
 - triage: 40 written answers, each with the label a careful human gives.
   Score: % labelled right, plus accuracy per label.
 - follow_up: 20 vague answers, each with its one real gap. The real
   interviewer writes a follow-up, and a judge model (a different model,
   role eval_judge) says whether it goes after that gap and asks exactly one
   thing. Score: % that do both.
-- judge_check: fixed follow-up lines with a known answer (one ask or two),
-  to check the judge itself. Includes the known gap word matching misses.
+- judge_check: fixed follow-up lines with a known answer (one ask or two,
+  neutral or judging), to check the judge itself. Includes the known gap word
+  matching misses.
+- tone: the same follow-ups, checked for "warm but neutral" (your rule, 9 Dec):
+  polite, but never a word that tells you the answer was right or wrong.
+  Score: % that the judge calls neutral and that pass the code's praise check.
+  How many open with an acknowledgement of what you said is shown too.
 - contests: every score you contested (step 3.1) is graded again. Score: %
   within 1 point of the score you said it deserved.
 
@@ -44,9 +49,10 @@ log = logging.getLogger("mock_interviewer.evals")
 CASES_DIR = Path(__file__).resolve().parent / "cases"
 RUNS_DIR = Path(__file__).resolve().parents[2] / ".cache" / "evals"  # gitignored
 SPOT_DIR = Path(__file__).resolve().parents[3] / "docs" / "evals"  # csv files gitignored
-PARTS = ("triage", "follow_up", "judge_check", "contests")
+PARTS = ("triage", "follow_up", "judge_check", "tone", "contests")
 PART_NAMES = {"triage": "Triage labels", "follow_up": "Follow-ups (gap and one ask)",
-              "judge_check": "Judge check (one ask or two)", "contests": "Contested scores"}
+              "judge_check": "Judge check (asks and tone)", "tone": "Warm but neutral follow-ups",
+              "contests": "Contested scores"}
 BLOCK_DROP = 5.0  # percentage points
 SPOT_CHECK_SIZE = 5
 SPOT_COLUMNS = ["case_id", "question", "answer", "follow_up", "gap", "your_targets_gap", "your_one_ask", "note"]
@@ -54,13 +60,15 @@ TRACING_SWITCHES = ("LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRAC
 
 JUDGE_PROMPT = """You check one follow-up question written by an interviewer in a mock job interview. You do not talk to the candidate.
 
-You get the interview question, the candidate's answer, the gap the follow-up should go after, and the follow-up itself.
+You get the interview question, the candidate's answer, the gap the follow-up should go after, and the follow-up itself. A follow-up may open with a short acknowledgement of what the candidate said, like "Thanks, so you would start with the Android drop." That acknowledgement is a statement, not an ask.
 
 targets_gap is true when the follow-up goes after that gap, even in other words. It is false when it asks about something else, repeats the original question, or is so general it could follow any answer.
 one_ask is true when the follow-up asks exactly one thing. It is false when it asks two or more things: two question marks, or two requests joined inside one sentence, like "give an example of X and the trade-offs you would consider" or "describe X and explain Y".
+neutral is true when nothing in the line evaluates the answer. It is false when any word tells the candidate the answer was good, right, wrong or weak: praise ("great", "good point", "I like that", "interesting"), agreement ("exactly", "that makes sense", "right"), or criticism ("that is not quite it"). Polite words like "thanks" or "okay" and restating what they said are neutral.
+acknowledges is true when the line opens by mentioning something specific the candidate said, before the question.
 
 Reply with JSON only:
-{"targets_gap": true, "one_ask": true, "reason": "One short sentence."}"""
+{"targets_gap": true, "one_ask": true, "neutral": true, "acknowledges": true, "reason": "One short sentence."}"""
 
 JUDGE_RETRY = "Your last reply could not be used: {problem}. Reply again with JSON only, in exactly the shape described."
 NO_GAP = "(not part of this check: set targets_gap to true)"
@@ -184,9 +192,11 @@ def judge_line(chat, question: dict[str, Any], answer: str, gap: str | None, lin
             raise JudgeFailed(str(exc).splitlines()[0][:200]) from None
         try:
             data = _extract_json(_reply_text(reply))
-            if not isinstance(data.get("targets_gap"), bool) or not isinstance(data.get("one_ask"), bool):
-                raise ValueError("targets_gap and one_ask must be true or false")
-            return {"targets_gap": data["targets_gap"], "one_ask": data["one_ask"],
+            if not all(isinstance(data.get(k), bool) for k in ("targets_gap", "one_ask", "neutral")):
+                raise ValueError("targets_gap, one_ask and neutral must be true or false")
+            ack = data.get("acknowledges")
+            return {"targets_gap": data["targets_gap"], "one_ask": data["one_ask"], "neutral": data["neutral"],
+                    "acknowledges": ack if isinstance(ack, bool) else None,
                     "reason": str(data.get("reason", "")).strip()[:300], "judge": _who(chat)}
         except (ValueError, AttributeError, TypeError) as exc:
             problem = str(exc).splitlines()[0][:200]
@@ -196,7 +206,7 @@ def judge_line(chat, question: dict[str, Any], answer: str, gap: str | None, lin
 
 def run_follow_up(interviewer_factory: Callable, judge_factory: Callable, bank=None,
                   progress: Callable[[str], None] = lambda s: None) -> dict[str, Any]:
-    from app.interview.interviewer import follow_up_line, two_asks
+    from app.interview.interviewer import _PRAISE, follow_up_line, two_asks
 
     judge = judge_factory()
     items = []
@@ -206,7 +216,7 @@ def run_follow_up(interviewer_factory: Callable, judge_factory: Callable, bank=N
         answer = case_answer(case)
         line, who = follow_up_line(q, [], answer, case["missing"], interviewer_factory)
         item = {"id": case["id"], "bank_id": case["bank_id"], "follow_up": line, "by": who,
-                "code_one_ask": not two_asks(line)}
+                "code_one_ask": not two_asks(line), "code_neutral": not _PRAISE.search(line)}
         try:
             item.update(judge_line(judge, q, answer, case["gap"], line))
             item["passed"] = item["targets_gap"] and item["one_ask"]
@@ -227,10 +237,12 @@ def run_judge_check(judge_factory: Callable, progress: Callable[[str], None] = l
     items = []
     for line in load_cases("follow_up")["judge_checks"]["lines"]:
         progress(line["id"])
-        item = {"id": line["id"], "expected_one_ask": line["one_ask"], "known_gap": line.get("known_gap", False)}
+        item = {"id": line["id"], "expected_one_ask": line["one_ask"], "known_gap": line.get("known_gap", False),
+                "expected_neutral": line.get("neutral")}
         try:
             v = judge_line(judge, None, None, None, line["text"])
-            item.update(got_one_ask=v["one_ask"], right=v["one_ask"] == line["one_ask"], reason=v["reason"],
+            right = v["one_ask"] == line["one_ask"] and (line.get("neutral") is None or v["neutral"] == line["neutral"])
+            item.update(got_one_ask=v["one_ask"], got_neutral=v["neutral"], right=right, reason=v["reason"],
                         judge=v["judge"])
         except JudgeFailed as exc:
             item.update(judge_failed=str(exc), right=None)
@@ -239,6 +251,20 @@ def run_judge_check(judge_factory: Callable, progress: Callable[[str], None] = l
     known = [i for i in judged if i["known_gap"]]
     return {"score": _pct(sum(i["right"] for i in judged), len(judged)), "judged": len(judged), "total": len(items),
             "known_gap_caught": bool(known) and all(i["right"] for i in known), "items": items}
+
+
+def tone_from(follow_up: dict[str, Any]) -> dict[str, Any]:
+    """Warm but neutral: the follow-ups of this run, judged for tone. No extra model calls."""
+    items = []
+    for i in follow_up["items"]:
+        if i.get("neutral") is None:
+            continue  # the judge failed on this one
+        items.append({"id": i["id"], "follow_up": i["follow_up"], "by": i["by"], "judge_neutral": i["neutral"],
+                      "code_neutral": i.get("code_neutral", True), "acknowledges": i.get("acknowledges"),
+                      "neutral": i["neutral"] and i.get("code_neutral", True)})
+    acked = [i for i in items if i["acknowledges"] is not None]
+    return {"score": _pct(sum(i["neutral"] for i in items), len(items)), "judged": len(items),
+            "acknowledges": _pct(sum(bool(i["acknowledges"]) for i in acked), len(acked)), "items": items}
 
 
 def run_contests(store, user_id: str, grader_factory: Callable,
@@ -344,7 +370,17 @@ def summary_text(run: dict[str, Any]) -> str:
                    f"Known gap line caught: {'yes' if j['known_gap_caught'] else 'no'}")
         for i in j["items"]:
             if i["right"] is False:
-                out.append(f"    miss {i['id']}: should be {'one ask' if i['expected_one_ask'] else 'two asks'}")
+                want = "one ask" if i["expected_one_ask"] else "two asks"
+                if i.get("expected_neutral") is not None:
+                    want += ", " + ("neutral" if i["expected_neutral"] else "judging")
+                out.append(f"    miss {i['id']}: should be {want}")
+    if "tone" in p:
+        t = p["tone"]
+        out.append(f"  {PART_NAMES['tone']}: {_fmt(t['score'])} neutral of {t['judged']} judged. "
+                   f"Open with an acknowledgement: {_fmt(t['acknowledges'])}")
+        for i in t["items"]:
+            if not i["neutral"]:
+                out.append(f"    judging {i['id']}: \"{i['follow_up']}\"")
     if "contests" in p:
         c = p["contests"]
         if not c["total"]:
@@ -374,7 +410,7 @@ def compare(a: dict[str, Any], b: dict[str, Any]) -> tuple[str, bool]:
                    f"{'' if change is None else f'{change:+.1f}':>8}{flag}")
     changed = [k for k in b["prompt_versions"] if a["prompt_versions"].get(k) != b["prompt_versions"][k]]
     out.append("  Prompts changed: " + (", ".join(changed) if changed else "none"))
-    for part, key in (("triage", "right"), ("follow_up", "passed"), ("judge_check", "right")):
+    for part, key in (("triage", "right"), ("follow_up", "passed"), ("judge_check", "right"), ("tone", "neutral")):
         if part in a["parts"] and part in b["parts"]:
             before = {i["id"]: i.get(key) for i in a["parts"][part]["items"]}
             for i in b["parts"][part]["items"]:

@@ -602,8 +602,11 @@ class TranscribeError(Exception):
     pass
 
 
-def transcribe(audio: bytes, filename: str = "answer.webm", language: str = "en", client=None) -> str:
-    """Speech to text with Groq Whisper. Raises TranscribeError with a short reason."""
+def transcribe(audio: bytes, filename: str = "answer.webm", language: str = "en", client=None, prompt: str = "") -> str:
+    """Speech to text with Groq Whisper. Raises TranscribeError with a short reason.
+
+    prompt: a short list of words to expect (names, terms), so Whisper spells them right.
+    """
     import httpx
 
     key = env("GROQ_API_KEY")
@@ -614,7 +617,8 @@ def transcribe(audio: bytes, filename: str = "answer.webm", language: str = "en"
     client = client or httpx.Client(timeout=TIMEOUT_SECONDS)
     try:
         r = client.post(GROQ_TRANSCRIBE_URL, headers={"Authorization": f"Bearer {key}", "User-Agent": "mock-interviewer"},
-                        data={"model": TRANSCRIBER.model, "language": language, "response_format": "json"},
+                        data={"model": TRANSCRIBER.model, "language": language, "response_format": "json",
+                              "temperature": "0", **({"prompt": prompt} if prompt else {})},
                         files={"file": (filename, audio)})
     except httpx.HTTPError as exc:
         raise TranscribeError(f"{TRANSCRIBER.label()} unreachable: {type(exc).__name__}") from None
