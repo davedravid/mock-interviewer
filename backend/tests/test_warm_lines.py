@@ -40,7 +40,8 @@ def test_a_mic_check_is_answered_then_the_interview_waits_with_no_counter_or_re_
     assert s.last()["kind"] == "acknowledge" and s.last()["text"] == say.HEARING_LINE
     assert s.last("candidate")["kind"] == "check_in"  # never graded: the grader only reads "answer" turns
     assert s.triage.calls == [] and s.interviewer.calls == []
-    assert s.values["counters"] == {"follow_ups": 0, "nudges": 0, "reasks": 0, "clarifications": 0}
+    assert s.values["counters"] == {"follow_ups": 0, "nudges": 0, "reasks": 0, "clarifications": 0,
+                                    "challenges": 0}
     assert s.waiting["type"] == "answer" and s.waiting["question_id"] == "ps-01"
     s.say("One second.", after=5)
     assert s.last()["text"] == say.WAIT_LINE

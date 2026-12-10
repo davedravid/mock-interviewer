@@ -57,6 +57,22 @@
               <span id="drop-text" class="drop-text">Add a PDF, TXT or MD file so questions can use your experience</span>
               <input name="resume" type="file" accept=".pdf,.txt,.md">
             </label>
+            <div class="wide jd">
+              <label for="jd-text">Job description <em>optional</em></label>
+              <textarea id="jd-text" name="jd_text" rows="4"
+                placeholder="Paste the job post here, so some questions are about this exact role"></textarea>
+              <label class="jd-file"><span id="jd-file-text">Or add it as a PDF, TXT or MD file</span>
+                <input name="jd" type="file" accept=".pdf,.txt,.md"></label>
+            </div>
+            <div class="wide level" role="radiogroup" aria-label="How hard">
+              <span class="level-title">How hard</span>
+              <div class="level-options">
+                <label class="level-option"><input type="radio" name="difficulty" value="standard" checked>
+                  <strong>Standard</strong><span>A fair round with a follow-up or two</span></label>
+                <label class="level-option"><input type="radio" name="difficulty" value="tough">
+                  <strong>Tough</strong><span>Hard questions first and more pushback</span></label>
+              </div>
+            </div>
             <label class="check wide"><input name="practice_test" type="checkbox"> Practice run, keep it out of my progress</label>
           </div>
         </fieldset>

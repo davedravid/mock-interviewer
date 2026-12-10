@@ -973,7 +973,7 @@
 
   // --- the controls ----------------------------------------------------------------------
 
-  const REMEMBER = ["name", "company", "role", "seniority", "round", "minutes"];
+  const REMEMBER = ["name", "company", "role", "seniority", "round", "minutes", "difficulty"];
   const form = $("setup-form");
   for (const k of REMEMBER) {
     const v = localStorage.getItem("mi_" + k);
@@ -981,6 +981,12 @@
   }
   renderPersonas();
   voiceHint();
+
+  form.elements.jd.addEventListener("change", () => {
+    const f = form.elements.jd.files[0];
+    $("jd-file-text").parentElement.classList.toggle("has-file", !!f);
+    $("jd-file-text").textContent = f ? "Job post file: " + f.name : "Or add it as a PDF, TXT or MD file";
+  });
 
   form.elements.resume.addEventListener("change", () => {
     const f = form.elements.resume.files[0];
@@ -1032,6 +1038,10 @@
     const data = {};
     for (const k of REMEMBER) data[k] = fd.get(k);
     data.practice_test = fd.get("practice_test") === "on";
+    data.difficulty = fd.get("difficulty") === "tough" ? "tough" : "standard";
+    data.jd_text = (fd.get("jd_text") || "").trim();
+    const jdFile = form.elements.jd.files[0];
+    if (jdFile) data.jd = { name: jdFile.name, data: await toBase64(jdFile) };
     data.interviewer = firstName(S.persona.name);
     const file = form.elements.resume.files[0];
     if (file) data.resume = { name: file.name, data: await toBase64(file) };

@@ -127,8 +127,8 @@ def fit_minutes(suggested: list[float | None], total: int, minimum: int = MIN_QU
 
 class PlannedQuestion(BaseModel):
     position: int
-    bank_id: str  # a bank id, or rq-01 and up for questions written from the resume
-    kind: Literal["bank", "opener", "resume"] = "bank"
+    bank_id: str  # a bank id, rq-01 and up from the resume, jd-01 and up from the job description
+    kind: Literal["bank", "opener", "resume", "jd"] = "bank"
     bank_text: str  # the exact question the grader uses
     lead_in: str | None = None  # one sentence of company context, or none
     text: str  # the full question as planned: lead-in plus bank text
@@ -137,6 +137,7 @@ class PlannedQuestion(BaseModel):
     follow_ups: list[str]  # examples for the interviewer in step 1.3
     fact_used: str | None = None  # the fact the lead-in states, with its label
     resume_line: str | None = None  # for resume questions: "R7: the line it came from"
+    jd_line: str | None = None  # for job description questions: "J4: the line it came from"
     targets: list[str] = Field(default_factory=list)  # weak skills from memory that this question tests
 
     @property
@@ -235,7 +236,7 @@ class _ResumeDraft(BaseModel):
 SYSTEM_PROMPT = """You plan one mock interview round by picking questions from a question bank.
 
 Rules:
-1. Pick exactly {target} questions from the bank list, each bank id at most once. Prefer questions that fit the company and role. Order them like a real interview: an easier opener first, the hardest in the middle.
+1. Pick exactly {target} questions from the bank list, each bank id at most once. Prefer questions that fit the company and role{jd_hint}. {order_rule}
 2. Never change a bank question. Its text is fixed.
 3. Only add a "lead_in" when a company fact is about the same topic as the question (for example a payments fact before a payments question). A lead-in is ONE short sentence (at most {max_words} words) that states ONE fact from "Facts you may use". Put that fact's id in "fact_used" and say in "relevance" which topic the fact and the question share. If no fact is about the question's topic, leave "lead_in", "fact_used" and "relevance" empty and use the bank question alone. Most questions need no lead-in.
 4. The lead-in only states the fact. Never say the company wants, plans or will do anything. The bank question that follows talks about "your company".
@@ -244,6 +245,13 @@ Rules:
 
 Reply with JSON only, in exactly this shape:
 {{"questions": [{{"bank_id": "ps-08", "lead_in": "One sentence stating fact F2.", "fact_used": "F2", "relevance": "both are about voice features", "minutes": 5}}, {{"bank_id": "ps-01", "lead_in": "", "fact_used": "", "relevance": "", "minutes": 4}}]}}"""
+
+ORDER_RULES = {
+    "standard": "Order them like a real interview: an easier opener first, the hardest in the middle.",
+    "tough": "This is a tough round: prefer the hardest questions in the bank, the ones with the most trade-offs "
+             "and ambiguity, and start with a hard one. No easy warm-up.",
+}
+JD_EXCERPT_CHARS = 1500  # the bank planner sees only the start of the job post, to choose questions
 
 WEAK_RULE = ("\n{n}. From past sessions the candidate is weak at: {tags}. At least {need} of your picks must "
              "carry one of these tags in [brackets].")
@@ -396,6 +404,9 @@ def _user_message(setup: SessionSetup, pool: list[BankQuestion], facts: _Facts,
     # keeps the prompt small now that each round has about 30 questions.
     bank = "\n".join(f"{q.id} [{', '.join(skill_tags(q))}]: {q.text}" for q in pool)
     past = f"\n\nFrom past sessions:\n{memory['text']}" if memory and memory.get("text") else ""
+    if setup.has_jd:
+        jd = " ".join(setup.job_description.split())[:JD_EXCERPT_CHARS]
+        past += f"\n\nJob description (only to choose questions, never quote it):\n{jd}"
     return (
         f"Role: {setup.target_role} ({setup.seniority}) at {setup.company}\n"
         f"Round: {setup.round_type.label}, {setup.length_minutes} minutes\n\n"
@@ -450,6 +461,9 @@ class ResumeLines:
     the heading above it, since a bullet rarely repeats the employer name.
     """
 
+    PREFIX = "R"
+    MAX_CHARS = MAX_RESUME_CHARS
+
     def __init__(self, text: str):
         raw = [re.sub(r"\s+", " ", l).strip() for l in text.splitlines()]
         raw = [l for l in raw if len(l) >= 3]
@@ -459,7 +473,7 @@ class ResumeLines:
         last_kind = None
         used = 0
         for i, line in enumerate(raw):
-            if used + len(line) > MAX_RESUME_CHARS:
+            if used + len(line) > self.MAX_CHARS:
                 break
             used += len(line)
             next_line = raw[i + 1] if i + 1 < len(raw) else ""
@@ -477,7 +491,7 @@ class ResumeLines:
                 heading = heading + [line] if last_kind == "heading" else [line]
                 self._order.append(("heading", line))
             else:
-                key = f"R{len(self.items) + 1}"
+                key = f"{self.PREFIX}{len(self.items) + 1}"
                 self.items[key] = ResumeItem(text=line, heading=" | ".join(heading))
                 self._order.append(("item", key))
             last_kind = kind
@@ -590,7 +604,8 @@ def _known_text(setup: SessionSetup) -> str:
     return " ".join([setup.company, setup.target_role, setup.seniority])
 
 
-def _resume_problem(q: _ResumeDraftQuestion, lines: ResumeLines, known: str, max_words: int) -> str | None:
+def _resume_problem(q, lines: ResumeLines, known: str, max_words: int, *, cite: str | None = None,
+                    what: str = "resume line") -> str | None:
     """Why a question written from the resume breaks a rule, or None if it can stay.
 
     Numbers and names must come from the cited item itself or the job
@@ -598,13 +613,14 @@ def _resume_problem(q: _ResumeDraftQuestion, lines: ResumeLines, known: str, max
     Something true elsewhere in the resume is not enough: it would tie two
     unrelated pieces of work together.
     """
-    if q.resume_line not in lines:
-        return f"it cited {q.resume_line or 'no line'}, which is not a resume line"
+    cite = q.resume_line if cite is None else cite
+    if cite not in lines:
+        return f"it cited {cite or 'no line'}, which is not a {what}"
     if len(q.question.split()) > max_words:
         return "it was too long"
-    item = lines[q.resume_line]
+    item = lines[cite]
     allowed = " ".join([item.text, item.heading, known])
-    where = f"its cited line {q.resume_line}"
+    where = f"its cited line {cite}"
     extra = _numbers(q.question) - _numbers(allowed)
     if extra:
         return f"it used a number not in {where} ({', '.join(sorted(extra))})"
@@ -613,7 +629,7 @@ def _resume_problem(q: _ResumeDraftQuestion, lines: ResumeLines, known: str, max
         return f"it used a name not in {where} ({', '.join(unknown)})"
     line_words = {w for w in _words(item.text) if len(w) >= 4 and w.lower() not in _PLAIN}
     if line_words and not any(_same_word(w, x) for w in _words(q.question) for x in line_words):
-        return f"it does not mention anything from its cited line {q.resume_line}"
+        return f"it does not mention anything from its cited line {cite}"
     return None
 
 
@@ -807,7 +823,9 @@ def _plan_bank_round(setup, bank, role, brief, chat_factory, memory=None) -> Rou
     if need:
         round_rule += WEAK_RULE.format(n=8 if round_rule else 7, tags=", ".join(TAGS[w] for w in weak), need=need)
     system = SYSTEM_PROMPT.format(target=target, max_words=MAX_LEAD_IN_WORDS,
-                                  minutes=question_minutes(setup.length_minutes), round_rule=round_rule)
+                                  minutes=question_minutes(setup.length_minutes), round_rule=round_rule,
+                                  order_rule=ORDER_RULES[setup.difficulty],
+                                  jd_hint=" and the job description" if setup.has_jd else "")
     base = [SystemMessage(system), HumanMessage(_user_message(setup, pool_list, facts, memory))]
     token_log.info("plan prompt ~%d tokens, %d bank questions, %d usable and %d background facts",
                    _estimate(system + base[1].content), len(pool_list), len(facts.usable), len(facts.background))
@@ -907,10 +925,14 @@ def plan_round(setup: SessionSetup, brief: CompanyBrief | None, *, chat_factory=
     if setup.round_type == RoundType.EXPERIENCE:
         if not setup.has_resume:
             raise ResumeRequiredError(RESUME_REQUIRED)
-        return _plan_experience(setup, bank, role, chat_factory)
-    if setup.round_type == RoundType.SCREENING:
+        plan = _plan_experience(setup, bank, role, chat_factory)
+    elif setup.round_type == RoundType.SCREENING:
         return _plan_screening(setup, bank, role, chat_factory)
-    return _plan_bank_round(setup, bank, role, brief, chat_factory, memory)
+    else:
+        plan = _plan_bank_round(setup, bank, role, brief, chat_factory, memory)
+    from app.planning.jd import add_jd_questions  # here: jd.py builds on this module
+
+    return add_jd_questions(plan, setup, chat_factory)
 
 
 def planner_node(state: dict[str, Any], *, chat_factory=None, bank: QuestionBank | None = None) -> dict[str, Any]:
@@ -948,12 +970,15 @@ def format_plan(plan: RoundPlan) -> str:
     if plan.company_note:
         lines += ["", plan.company_note, "The round uses general questions for the role."]
     for q in plan.questions:
-        tag = {"bank": q.bank_id, "opener": f"{q.bank_id}, opener", "resume": f"{q.bank_id}, from the resume"}[q.kind]
+        tag = {"bank": q.bank_id, "opener": f"{q.bank_id}, opener", "resume": f"{q.bank_id}, from the resume",
+               "jd": f"{q.bank_id}, from the job description"}[q.kind]
         lines += ["", f"{q.position}. [{q.minutes} min] ({tag}) {q.text}"]
         if q.lead_in:
             lines.append(f"   Lead-in fact: {q.fact_used}")
         if q.resume_line:
             lines.append(f"   Resume line {q.resume_line}")
+        if q.jd_line:
+            lines.append(f"   Job description line {q.jd_line}")
         if q.targets:
             lines.append("   >> Works on your weak skill: " + ", ".join(TAGS[t] for t in q.targets))
         lines.append("   Strong answer covers:")

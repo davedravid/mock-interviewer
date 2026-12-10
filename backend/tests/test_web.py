@@ -130,9 +130,9 @@ def test_a_whole_session_runs_the_graph_like_the_cli_and_ends_with_the_debrief(w
         assert plan["questions"] >= 1 and plan["company"] and plan["length_minutes"]
         assert first[-1]["question"] == 1 and first[-1]["of"] == plan["questions"]
 
-        for n in range(6):
+        for n in range(12):  # each complete answer gets one pushback, so two answers a question
             ws.send_json({"type": "answer", "text": f"Answer {n} with a user, a metric and a trade-off."})
-            got = until(ws, "your_turn") if n < 5 else until(ws, "your_turn")
+            got = until(ws, "your_turn")
             mine = [m for m in got if m["type"] == "turn" and m["speaker"] == "candidate"]
             assert mine[0]["text"] == f"Answer {n} with a user, a metric and a trade-off."
             assert all("server_ms" in m for m in got)
@@ -148,11 +148,11 @@ def test_a_whole_session_runs_the_graph_like_the_cli_and_ends_with_the_debrief(w
         debrief = next(m for m in end if m["type"] == "debrief")
         assert debrief["text"] == "Session summary for the test.\nDebrief for the test." and debrief["graded"]
         summary = end[-1]
-        assert summary["summary"]["reply"]["median"] == 902 and summary["summary"]["total"]["turns"] == 6
+        assert summary["summary"]["reply"]["median"] == 905 and summary["summary"]["total"]["turns"] == 12
         assert any("you stop to first sound" in line for line in summary["lines"])
     assert world.finished == [session_id]
     # saved after every answer, like the CLI
-    assert len(world.saver.saves) >= 7
+    assert len(world.saver.saves) >= 13
 
 
 def test_a_long_typed_answer_arrives_whole(world):

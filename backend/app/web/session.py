@@ -49,19 +49,19 @@ def _default_saver():
     return _make_saver()
 
 
-def save_resume(resume: dict[str, Any] | None) -> Path | None:
-    """The uploaded resume as a temporary file, or None. The caller deletes it."""
+def save_resume(resume: dict[str, Any] | None, what: str = "resume") -> Path | None:
+    """An uploaded file (the resume or the job description) as a temporary file, or None. The caller deletes it."""
     if not resume or not resume.get("data"):
         return None
     suffix = Path(resume.get("name") or "").suffix.lower()
     if suffix not in RESUME_TYPES:
-        raise SetupError(f"The resume must be a {', '.join(RESUME_TYPES)} file.")
+        raise SetupError(f"The {what} must be a {', '.join(RESUME_TYPES)} file.")
     try:
         data = base64.b64decode(resume["data"], validate=True)
     except (ValueError, TypeError):
-        raise SetupError("The resume file could not be read.") from None
+        raise SetupError(f"The {what} file could not be read.") from None
     if len(data) > MAX_RESUME_BYTES:
-        raise SetupError("The resume file is over 5 MB.")
+        raise SetupError(f"The {what} file is over 5 MB.")
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     path = UPLOAD_DIR / f"{uuid.uuid4()}{suffix}"
     path.write_bytes(data)
@@ -73,6 +73,8 @@ def setup_from_form(form: dict[str, Any]):
     from app.session.setup import SessionSetup
 
     path = save_resume(form.get("resume"))
+    jd_path = save_resume(form.get("jd"), "job description")
+    jd = str(jd_path) if jd_path else (str(form.get("jd_text") or "").strip() or None)
     try:
         minutes = int(form.get("minutes") or 30)
         return SessionSetup.from_inputs(
@@ -80,7 +82,8 @@ def setup_from_form(form: dict[str, Any]):
             target_role=form.get("role") or "", company=form.get("company") or "",
             round_type=form.get("round") or "", seniority=form.get("seniority") or "", length_minutes=minutes,
             practice_test=bool(form.get("practice_test")),
-            interviewer_name=str(form.get("interviewer") or "").strip()[:40] or None)
+            interviewer_name=str(form.get("interviewer") or "").strip()[:40] or None,
+            job_description=jd, difficulty="tough" if form.get("difficulty") == "tough" else "standard")
     except ValidationError as exc:
         problems = []
         for err in exc.errors():
@@ -91,8 +94,9 @@ def setup_from_form(form: dict[str, Any]):
     except ValueError:
         raise SetupError("Length must be a number of minutes.") from None
     finally:
-        if path:
-            path.unlink(missing_ok=True)
+        for p in (path, jd_path):
+            if p:
+                p.unlink(missing_ok=True)
 
 
 class WebInterview:

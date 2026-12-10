@@ -63,6 +63,12 @@ def _print_setup(setup: SessionSetup, say=print) -> None:
         say("  Resume:     none")
     if setup.resume_warning:
         say(f"  Warning:    {setup.resume_warning}")
+    if setup.has_jd:
+        say(f"  Job post:   {len(setup.job_description)} characters")
+    if setup.jd_warning:
+        say(f"  Warning:    {setup.jd_warning}")
+    if setup.difficulty == "tough":
+        say("  Difficulty: tough")
     if setup.practice_test:
         say("  Practice test: saved, but not counted in your skill levels or memory")
 
@@ -78,6 +84,8 @@ def _setup_from(args: argparse.Namespace) -> SessionSetup | None:
             seniority=args.seniority,
             length_minutes=args.minutes,
             practice_test=getattr(args, "practice_test", False),
+            job_description=getattr(args, "jd", None),
+            difficulty="tough" if getattr(args, "tough", False) else "standard",
         )
     except ValidationError as exc:
         print("Setup is not valid:")
@@ -1221,6 +1229,8 @@ def _add_setup_args(p: argparse.ArgumentParser, required: bool = True) -> None:
                    help=", ".join(t.value for t in RoundType) + " (experience needs --resume)")
     p.add_argument("--seniority", required=required, help="Like 'PM' or 'Lead PM'")
     p.add_argument("--resume", default=None, help="Resume text, or a path to a .pdf, .txt or .md file")
+    p.add_argument("--jd", default=None, help="The job description: text, or a path to a .pdf, .txt or .md file")
+    p.add_argument("--tough", action="store_true", help="Harder questions first and one more follow-up each")
     p.add_argument("--minutes", type=int, default=30, help="Interview length (default 30)")
     p.add_argument("--refresh", action="store_true", help="Ignore the cache and search again")
     p.add_argument("--official-site", default=None, metavar="DOMAIN",

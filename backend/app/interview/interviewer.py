@@ -44,6 +44,12 @@ Reply with the acknowledgement and the question only, on one line."""
 
 RESUME_FOCUS = ("whichever their answer covers least: their own part (not the team's), "
                 "or the result with numbers. Ask about only that one.")
+CHALLENGE_FOCUS = ("the weakest point of their answer, pressure-tested: an assumption they did not check, a trade-off "
+                   "they skipped, a risk they did not mention, or why their choice beats the obvious alternative. "
+                   "Ask about only the one their answer is weakest on.")
+STORY_CHALLENGE_FOCUS = ("the weakest point of their story, pressure-tested: what their decision cost, what they would "
+                         "do differently now, or what would have happened with the other option. Ask about only the "
+                         "one their answer is weakest on.")
 TOO_LONG_FOCUS = "the single most important part of their answer, asked so they answer it briefly."
 
 CLARIFY_TASK = """The candidate asked a clarifying question. Answer it in one or two sentences.
@@ -212,7 +218,8 @@ def _speak(task: str, question: dict[str, Any], transcript: list[dict[str, Any]]
 
 
 def follow_up_line(question: dict[str, Any], transcript: list[dict[str, Any]], answer: str, missing: list[str],
-                   chat_factory, *, too_long: bool = False, off_topic: bool = False) -> tuple[str, str]:
+                   chat_factory, *, too_long: bool = False, off_topic: bool = False,
+                   challenge: bool = False) -> tuple[str, str]:
     if off_topic:
         # Fixed text, no model: a model follow-up once asked about the
         # off-topic content itself. Steering back means the question again.
@@ -221,11 +228,15 @@ def follow_up_line(question: dict[str, Any], transcript: list[dict[str, Any]], a
     # candidate's own part and the result. Screening openers do not.
     from_resume = question.get("kind") == "resume" or question.get("from_resume", False)
     story = from_resume or question.get("round_type") in STORY_ROUNDS
-    if story and not too_long:
+    story_gap = None
+    if story and not too_long and not challenge:
         answers = " ".join([*(t["text"] for t in transcript if t["speaker"] == "candidate"
                               and t.get("question_id") == question.get("bank_id")), answer])
         story_gap = story_focus(missing, answers)
-    if too_long:
+    if challenge:
+        # A complete answer: push on it. A rubric point it still missed is the sharpest place to push.
+        focus = missing[0] if missing else (STORY_CHALLENGE_FOCUS if story else CHALLENGE_FOCUS)
+    elif too_long:
         focus = TOO_LONG_FOCUS
     elif story and story_gap:
         focus = story_gap

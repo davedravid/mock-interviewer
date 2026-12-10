@@ -139,15 +139,42 @@ def test_session_plans_introduces_and_asks_the_full_question_word_for_word():
 # --- every triage label -------------------------------------------------------------------------
 
 
-def test_complete_moves_on_and_stores_label_reason_and_missing():
-    s = Session([label("complete", reason="Covers the user and the fix.")])
+def test_complete_gets_one_pushback_then_moves_on_and_stores_label_reason_and_missing():
+    s = Session([label("complete", reason="Covers the user and the fix."), label("complete")])
     s.say("I would pick the train app and fix the ticket flow for commuters...")
     answer = s.last("candidate")
     assert answer["triage"] == {"label": "complete", "reason": "Covers the user and the fix.", "missing": [],
                                 "by": "model"}
-    assert [t["kind"] for t in s.turns[-3:]] == ["answer", "move_on", "ask"]
+    assert s.last()["kind"] == "follow_up"  # the pushback on a complete answer
+    assert say.CHALLENGE_FOCUS in s.interviewer.calls[0][1].content
+    assert s.values["counters"]["challenges"] == 1 and s.record(0)["follow_ups"] == 1
+    s.say("Because commuters buy daily, so the ticket flow is where the time goes.")
+    assert [t["kind"] for t in s.turns[-3:]] == ["answer", "move_on", "ask"]  # only one pushback a question
     assert s.last()["text"] == s.question_text(1)
     assert s.record(0)["status"] == "answered"
+
+
+def test_a_complete_answer_late_in_its_time_moves_on_without_a_pushback():
+    s = Session([label("complete")])
+    minutes = s.values["plan"]["questions"][0]["minutes"]
+    s.say("A full answer.", after=minutes * 60 * 0.8)
+    assert s.last()["kind"] == "ask" and s.record(0)["status"] == "answered"
+
+
+def test_the_pushback_aims_at_a_rubric_point_the_complete_answer_still_missed():
+    rubric = PM.get("ps-01").strong_answer
+    s = Session([label("complete", [rubric[3]])])
+    s.say("I would fix the ticket flow for commuters.")
+    assert s.last()["kind"] == "follow_up" and rubric[3] in s.interviewer.calls[0][1].content
+
+
+def test_tough_allows_three_follow_ups():
+    s = Session(["vague_or_shallow"] * 4, setup=make_setup(difficulty="tough"))
+    for _ in range(3):
+        s.say("Thin.")
+        assert s.last()["kind"] == "follow_up"
+    s.say("Still thin.")
+    assert s.last()["kind"] == "ask" and s.record(0)["follow_ups"] == 3
 
 
 def test_vague_gets_a_follow_up_with_the_missing_points_and_the_limit_is_two():
@@ -302,8 +329,8 @@ def test_decide(kw, expected):
 
 
 def test_full_round_wraps_up_asks_for_questions_and_ends(tmp_path):
-    s = Session(["complete"] * 5)
-    for _ in range(len(PLAN_IDS)):
+    s = Session(["complete"] * 12)
+    for _ in range(len(PLAN_IDS) * 2):  # each complete answer gets one pushback
         s.say("A full answer with a user, a fix and a metric.")
     assert s.last()["text"] == say.WRAP_UP_LINE and s.waiting["type"] == "closing"
     s.say("What does the team work on next quarter?")
@@ -324,8 +351,8 @@ def test_full_round_wraps_up_asks_for_questions_and_ends(tmp_path):
 
 
 def test_no_questions_for_the_interviewer_gets_the_short_close():
-    s = Session(["complete"] * 5)
-    for _ in range(len(PLAN_IDS)):
+    s = Session(["complete"] * 12)
+    for _ in range(len(PLAN_IDS) * 2):
         s.say("Full answer.")
     s.say("No, thank you.")
     assert s.last()["text"] == say.CLOSING_NONE_LINE
@@ -336,8 +363,9 @@ def test_no_questions_for_the_interviewer_gets_the_short_close():
 
 def test_a_crashed_session_resumes_at_the_same_question(tmp_path):
     db = tmp_path / "sessions.sqlite"
-    s = Session(["complete", "vague_or_shallow"], saver=sqlite_checkpointer(db))
+    s = Session(["complete", "complete", "vague_or_shallow"], saver=sqlite_checkpointer(db))
     s.say("Full answer.")
+    s.say("Answer to the pushback.")
     s.say("Thin answer.")
     assert s.last()["kind"] == "follow_up" and s.last()["question_id"] == "ps-02"
     turns_before = len(s.turns)
@@ -345,7 +373,7 @@ def test_a_crashed_session_resumes_at_the_same_question(tmp_path):
 
     fresh = Session.__new__(Session)
     fresh.clock = Clock()
-    fresh.triage = Chat([label("complete")])
+    fresh.triage = Chat([label("complete"), label("complete")])
     fresh.interviewer = Chat(fn=lambda m: "unused")
     fresh.deps = Deps(triage_chat=lambda: fresh.triage, interviewer_chat=lambda: fresh.interviewer,
                       planner_chat=lambda: Chat([]), clock=fresh.clock)
@@ -357,8 +385,10 @@ def test_a_crashed_session_resumes_at_the_same_question(tmp_path):
     assert len(snap.values["transcript"]) == turns_before
 
     fresh.say("Now with numbers: 12% more weekly users.")
+    assert fresh.last()["kind"] == "follow_up"  # complete, so one pushback
+    fresh.say("Because weekly users show the habit stuck.")
     assert fresh.last()["question_id"] == "ps-03"
-    assert fresh.record(1)["status"] == "answered" and fresh.record(1)["follow_ups"] == 1
+    assert fresh.record(1)["status"] == "answered" and fresh.record(1)["follow_ups"] == 2
 
 
 # --- company confirmation -----------------------------------------------------------------------

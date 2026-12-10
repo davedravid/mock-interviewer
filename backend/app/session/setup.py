@@ -16,9 +16,12 @@ from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 RESUME_FILE_SUFFIXES = (".pdf", ".txt", ".md")
+MAX_JD_CHARS = 8000  # a long job post is cut at a line end; the planner reads only the first part
 
 
 class RoundType(str, Enum):
@@ -114,6 +117,36 @@ def load_resume(value: str | None) -> ResumeResult:
     return ResumeResult(text=raw, source="pasted text")
 
 
+def load_job_description(value: str | None) -> tuple[str | None, str | None]:
+    """The job description as plain text, from pasted text or a .pdf, .txt or .md file.
+
+    Returns (text or None, warning or None). Problems never stop the session.
+    """
+    if value is None or not value.strip():
+        return None, None
+    raw = value.strip().strip('"')
+    if raw.lower().endswith(RESUME_FILE_SUFFIXES) and "\n" not in raw:
+        path = Path(raw).expanduser()
+        if not path.is_file():
+            return None, f"Job description file not found: {path}"
+        try:
+            text = _read_pdf(path) if path.suffix.lower() == ".pdf" else path.read_text(encoding="utf-8", errors="replace")
+        except Exception as exc:  # noqa: BLE001
+            return None, f"Could not read the job description file: {exc}"
+        raw = text.strip()
+        if not raw:
+            return None, "The job description file has no readable text (a scanned PDF?)."
+    return cut_at_line(raw, MAX_JD_CHARS), None
+
+
+def cut_at_line(text: str, limit: int) -> str:
+    """The text, cut at the last line end before the limit when it is longer."""
+    if len(text) <= limit:
+        return text
+    cut = text.rfind("\n", 0, limit)
+    return text[: cut if cut > limit // 2 else limit].rstrip()
+
+
 def _read_pdf(path: Path) -> str:
     from pypdf import PdfReader
 
@@ -151,6 +184,13 @@ class SessionSetup(BaseModel):
     # The interviewer's first name on the voice page ("Ananya"), used in the intro. None in the CLI.
     interviewer_name: str | None = None
 
+    # The job post the candidate is applying to. Optional: it adds questions written from it.
+    job_description: str | None = None
+    jd_warning: str | None = None
+
+    # "tough" allows one more follow-up per question and starts with harder questions.
+    difficulty: Literal["standard", "tough"] = "standard"
+
     @field_validator("candidate_name", "target_role", "company", "seniority", mode="before")
     @classmethod
     def _strip(cls, v):
@@ -173,8 +213,13 @@ class SessionSetup(BaseModel):
     def has_resume(self) -> bool:
         return bool(self.resume_text)
 
+    @property
+    def has_jd(self) -> bool:
+        return bool(self.job_description)
+
     @classmethod
-    def from_inputs(cls, *, resume: str | None = None, **fields) -> "SessionSetup":
+    def from_inputs(cls, *, resume: str | None = None, job_description: str | None = None,
+                    **fields) -> "SessionSetup":
         """Build a setup from raw inputs, loading the resume from text or a file.
 
         The target role text is matched to a role in the question bank. A role
@@ -183,11 +228,14 @@ class SessionSetup(BaseModel):
         from app.planning.bank import default_bank  # here to avoid a circular import
 
         result = load_resume(resume)
+        jd_text, jd_warning = load_job_description(job_description)
         if "role_id" not in fields and isinstance(fields.get("target_role"), str):
             fields["role_id"], fields["role_note"] = default_bank().match_role(fields["target_role"])
         return cls(
             resume_text=result.text,
             resume_source=result.source,
             resume_warning=result.warning,
+            job_description=jd_text,
+            jd_warning=jd_warning,
             **fields,
         )

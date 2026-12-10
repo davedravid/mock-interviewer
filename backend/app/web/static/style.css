@@ -359,3 +359,25 @@ input[aria-invalid="true"] { border-color: var(--red); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; transition: none !important; }
 }
+
+/* --- job description and how hard ---------------------------------------------------------- */
+
+.jd { display: grid; gap: 8px; }
+.jd > label:first-child { flex-direction: row; gap: 6px; color: var(--ink); }
+.jd em, .level-title em { font-style: normal; font-weight: 500; color: var(--ink-3); }
+.jd textarea { resize: vertical; min-height: 96px; font-size: .9375rem; line-height: 1.5; }
+.jd-file { position: relative; flex-direction: row; align-items: center; font-weight: 500; color: var(--ink-2); cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line); width: fit-content; }
+.jd-file.has-file { color: var(--sage); text-decoration: none; }
+.jd-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.level { display: grid; gap: 8px; }
+.level-title { font-size: .875rem; font-weight: 600; color: var(--ink); }
+.level-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.level-option { position: relative; display: grid; gap: 2px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: var(--r-m);
+  cursor: pointer; background: #FBFCFD; }
+.level-option input { position: absolute; opacity: 0; }
+.level-option strong { font-family: var(--display); font-weight: 650; color: var(--ink); font-size: 1rem; }
+.level-option span { font-weight: 500; color: var(--ink-3); font-size: .8125rem; }
+.level-option:has(input:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--card); }
+.level-option:has(input:focus-visible) { outline: 3px solid var(--marigold); outline-offset: 2px; }
+@media (max-width: 560px) { .level-options { grid-template-columns: 1fr; } }

@@ -77,7 +77,7 @@ class InterviewState(TypedDict, total=False):
     plan: dict[str, Any] | None  # RoundPlan
     questions: list[dict[str, Any]]  # QuestionRecord per plan question, replaced whole
     q_index: int
-    counters: dict[str, int]  # per question: follow_ups, nudges, reasks, clarifications
+    counters: dict[str, int]  # per question: follow_ups, nudges, reasks, clarifications, challenges
     abuse_count: int
     status: Status
     transcript: Annotated[list[dict[str, Any]], add]  # Turn dicts, only ever appended
@@ -95,4 +95,4 @@ def iso(ts: float) -> str:
 
 
 def new_counters() -> dict[str, int]:
-    return {"follow_ups": 0, "nudges": 0, "reasks": 0, "clarifications": 0}
+    return {"follow_ups": 0, "nudges": 0, "reasks": 0, "clarifications": 0, "challenges": 0}

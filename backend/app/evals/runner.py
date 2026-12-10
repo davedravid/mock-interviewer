@@ -214,7 +214,9 @@ def run_follow_up(interviewer_factory: Callable, judge_factory: Callable, bank=N
         progress(case["id"])
         q = question_for(case["bank_id"], bank)
         answer = case_answer(case)
-        line, who = follow_up_line(q, [], answer, case["missing"], interviewer_factory)
+        # "challenge" cases are complete answers that get one pushback on their weakest point.
+        line, who = follow_up_line(q, [], answer, case["missing"], interviewer_factory,
+                                   challenge=bool(case.get("challenge")))
         item = {"id": case["id"], "bank_id": case["bank_id"], "follow_up": line, "by": who,
                 "code_one_ask": not two_asks(line), "code_neutral": not _PRAISE.search(line)}
         try:

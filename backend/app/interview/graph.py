@@ -38,6 +38,8 @@ from app.planning.bank import QuestionBank
 from app.planning.planner import planner_node, reserve_minutes
 
 MAX_FOLLOW_UPS = 2
+TOUGH_FOLLOW_UPS = 3  # the "tough" setting allows one more
+CHALLENGE_BEFORE = 0.7  # a complete answer is pushed back on only in the first 70% of its question's time
 MAX_CLARIFICATIONS = 2
 MAX_GAP_SECONDS = 300  # a longer silence counts as 5 minutes
 YES = ("y", "yes", "yeah", "yep", "sure", "correct", "right")
@@ -103,7 +105,8 @@ def _wrap_at_seconds(length_minutes: int) -> float:
 
 
 def decide(label: str, *, counters: dict[str, int], abuse_count: int, active_seconds: float,
-           question_seconds: float, question_minutes: int, length_minutes: int) -> tuple[str, str | None]:
+           question_seconds: float, question_minutes: int, length_minutes: int,
+           max_follow_ups: int = MAX_FOLLOW_UPS, can_challenge: bool = False) -> tuple[str, str | None]:
     """Where to go after triage, and the question's new status (None leaves it as it is).
 
     Kept as a plain function so every rule can be tested on its own.
@@ -119,9 +122,13 @@ def decide(label: str, *, counters: dict[str, int], abuse_count: int, active_sec
     if question_seconds > question_minutes * 60 and label != "repeat_request":
         return "move_on", finished
     if label == "complete":
+        # A complete answer gets one pushback on its weakest point, if there is time and room for it.
+        if (can_challenge and counters.get("challenges", 0) == 0 and counters["follow_ups"] < max_follow_ups
+                and question_seconds < question_minutes * 60 * CHALLENGE_BEFORE):
+            return "challenge", None
         return "move_on", "answered"
     if label in ("vague_or_shallow", "off_topic", "too_long"):
-        if counters["follow_ups"] < MAX_FOLLOW_UPS:
+        if counters["follow_ups"] < max_follow_ups:
             return "follow_up", None
         return "move_on", "answered"
     if label == "dont_know":
@@ -210,7 +217,10 @@ def build_graph(deps: Deps | None = None, checkpointer=None):
         abuse = state.get("abuse_count", 0) + (1 if result.label == "abuse_or_unrelated" else 0)
         route, status = decide(result.label, counters=state["counters"], abuse_count=abuse, active_seconds=active,
                                question_seconds=q_seconds, question_minutes=q["minutes"],
-                               length_minutes=state["setup"]["length_minutes"])
+                               length_minutes=state["setup"]["length_minutes"],
+                               max_follow_ups=TOUGH_FOLLOW_UPS if state["setup"].get("difficulty") == "tough"
+                               else MAX_FOLLOW_UPS,
+                               can_challenge=q["round_type"] != "screening" and q.get("kind") != "opener")
         records = _records(state)
         rec = records[state["q_index"]]
         rec["seconds"], rec["last_label"] = round(q_seconds, 1), result.label
@@ -243,6 +253,15 @@ def build_graph(deps: Deps | None = None, checkpointer=None):
                                        t.get("missing", []), deps.interviewer_chat, too_long=t["label"] == "too_long",
                                        off_topic=t["label"] == "off_topic")
         return _interviewer_turn(state, "follow_up", text, who, "follow_ups", record_follow_up=True)
+
+    def challenge(state: InterviewState) -> dict[str, Any]:
+        # A pushback on a complete answer: a follow-up aimed at its weakest point.
+        text, who = say.follow_up_line(_question(state), state["transcript"], state.get("answer") or "",
+                                       state["last_triage"].get("missing", []), deps.interviewer_chat,
+                                       challenge=True)
+        update = _interviewer_turn(state, "follow_up", text, who, "follow_ups", record_follow_up=True)
+        update["counters"]["challenges"] = update["counters"].get("challenges", 0) + 1
+        return update
 
     def clarify(state: InterviewState) -> dict[str, Any]:
         if state["counters"]["clarifications"] >= MAX_CLARIFICATIONS:
@@ -309,7 +328,7 @@ def build_graph(deps: Deps | None = None, checkpointer=None):
 
     g = StateGraph(InterviewState)
     for name, fn in [("confirm_company", confirm_company), ("plan", plan), ("intro", intro), ("ask", ask),
-                     ("wait_for_answer", wait_for_answer), ("triage", triage), ("follow_up", follow_up),
+                     ("wait_for_answer", wait_for_answer), ("triage", triage), ("follow_up", follow_up), ("challenge", challenge),
                      ("clarify", clarify), ("nudge", nudge), ("reask", reask), ("repeat", repeat),
                      ("redirect", redirect), ("acknowledge", acknowledge), ("move_on", move_on), ("wrap_up", wrap_up),
                      ("wait_for_closing", wait_for_closing), ("closing", closing), ("end", end)]:
@@ -322,9 +341,9 @@ def build_graph(deps: Deps | None = None, checkpointer=None):
     g.add_edge("ask", "wait_for_answer")
     g.add_edge("wait_for_answer", "triage")
     g.add_conditional_edges("triage", lambda s: s["route"],
-                            ["follow_up", "clarify", "nudge", "reask", "repeat", "redirect", "acknowledge", "move_on",
-                             "wrap_up", "end"])
-    for name in ("follow_up", "clarify", "nudge", "reask", "repeat", "redirect", "acknowledge"):
+                            ["follow_up", "challenge", "clarify", "nudge", "reask", "repeat", "redirect", "acknowledge",
+                             "move_on", "wrap_up", "end"])
+    for name in ("follow_up", "challenge", "clarify", "nudge", "reask", "repeat", "redirect", "acknowledge"):
         g.add_edge(name, "wait_for_answer")
     g.add_conditional_edges("move_on",
                             lambda s: "ask" if s["q_index"] < len(s["plan"]["questions"]) and

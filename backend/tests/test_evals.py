@@ -86,13 +86,25 @@ def test_code_cases_are_decided_by_code_and_the_rest_reach_the_model():
             assert len(runner.case_answer(c).split()) > TOO_LONG_WORDS
 
 
-def test_twenty_follow_up_cases_use_exact_rubric_points():
+def test_twenty_follow_up_cases_use_exact_rubric_points_and_four_pushbacks_have_none():
     cases = FOLLOW["cases"]
-    assert len(cases) == 20
+    assert len(cases) == 24
     for c in cases:
         rubric = PM.get(c["bank_id"]).strong_answer
-        assert c["missing"] and set(c["missing"]) <= set(rubric), c["id"]
+        if c.get("challenge"):  # a complete answer: nothing missing, the pushback finds the weak point
+            assert c["missing"] == [], c["id"]
+        else:
+            assert c["missing"] and set(c["missing"]) <= set(rubric), c["id"]
         assert c["gap"].strip()
+    assert sum(1 for c in cases if c.get("challenge")) == 4
+
+
+def test_pushback_cases_send_the_challenge_focus():
+    interviewer = FakeChat("Thanks, so you would add a reorder card. What would it cost you?")
+    judge = ScriptChat(lambda _: {"targets_gap": True, "one_ask": True, "neutral": True})
+    runner.run_follow_up(lambda: interviewer, lambda: judge)
+    sent = [m[1].content for m in interviewer.calls]
+    assert sum(say.CHALLENGE_FOCUS in x for x in sent) == 3 and sum(say.STORY_CHALLENGE_FOCUS in x for x in sent) == 1
 
 
 def test_the_all_we_behavioural_case_is_in_and_its_follow_up_aims_at_the_own_role():
@@ -143,11 +155,12 @@ def test_triage_misses_are_counted_per_label_and_accept_lists_count_as_right():
 def test_follow_ups_pass_only_when_they_hit_the_gap_with_one_ask():
     interviewer = FakeChat("What did you personally decide?")
     ok = {"targets_gap": True, "one_ask": True, "neutral": True}
-    verdicts = iter([ok] * 18 + [{**ok, "targets_gap": False}, {**ok, "one_ask": False}])
+    verdicts = iter([ok] * 22 + [{**ok, "targets_gap": False}, {**ok, "one_ask": False}])
     judge = ScriptChat(lambda _: next(verdicts))
     part = runner.run_follow_up(lambda: interviewer, lambda: judge)
-    assert part["judged"] == 20 and part["score"] == 90.0
-    assert part["targets_gap"] == 95.0 and part["one_ask"] == 95.0 and part["code_one_ask"] == 100.0
+    assert part["judged"] == 24 and part["score"] == round(100 * 22 / 24, 1)
+    assert part["targets_gap"] == round(100 * 23 / 24, 1) and part["one_ask"] == round(100 * 23 / 24, 1)
+    assert part["code_one_ask"] == 100.0
     assert part["fallback"] == 0
     # the judge sees the question, the answer, the gap and the line
     sent = judge.calls[0][1].content
@@ -160,7 +173,7 @@ def test_a_judge_that_cannot_answer_is_left_out_not_counted_as_a_fail():
                    + [json.dumps({"targets_gap": True, "one_ask": True, "neutral": True})] * 40)
     judge = ScriptChat(lambda _: next(replies))
     part = runner.run_follow_up(lambda: FakeChat("What did you personally decide?"), lambda: judge)
-    assert part["judge_failed"] == 1 and part["judged"] == 19 and part["score"] == 100.0
+    assert part["judge_failed"] == 1 and part["judged"] == 23 and part["score"] == 100.0
     assert part["items"][0]["passed"] is None and "judge_failed" in part["items"][0]
 
 
@@ -178,13 +191,14 @@ def test_judge_check_reports_whether_the_known_gap_is_caught():
 def test_tone_counts_the_lines_the_judge_calls_judging():
     interviewer = FakeChat("Thanks, so you started with the data. What did you personally decide?")
     ok = {"targets_gap": True, "one_ask": True, "neutral": True, "acknowledges": True}
-    verdicts = iter([ok] * 18 + [{**ok, "neutral": False}, {**ok, "acknowledges": False}])
+    verdicts = iter([ok] * 22 + [{**ok, "neutral": False}, {**ok, "acknowledges": False}])
     judge = ScriptChat(lambda _: next(verdicts))
     follow = runner.run_follow_up(lambda: interviewer, lambda: judge)
     tone = runner.tone_from(follow)
-    assert tone["judged"] == 20 and tone["score"] == 95.0 and tone["acknowledges"] == 95.0
-    assert [i["id"] for i in tone["items"] if not i["neutral"]] == [FOLLOW["cases"][18]["id"]]
-    assert "Warm but neutral follow-ups: 95.0%" in runner.summary_text({"run_id": "x", "prompt_versions": {},
+    pct = round(100 * 23 / 24, 1)
+    assert tone["judged"] == 24 and tone["score"] == pct and tone["acknowledges"] == pct
+    assert [i["id"] for i in tone["items"] if not i["neutral"]] == [FOLLOW["cases"][22]["id"]]
+    assert f"Warm but neutral follow-ups: {pct}%" in runner.summary_text({"run_id": "x", "prompt_versions": {},
                                                                        "parts": {"tone": tone}})
 
 
@@ -351,8 +365,8 @@ def test_evals_run_saves_a_run_writes_a_spot_check_and_compares_with_the_last(fa
     assert cli.main(["evals", "run"]) == 0
     out = capsys.readouterr().out
     assert "Triage labels: 100.0% (46 of 46 right)" in out
-    assert "Warm but neutral follow-ups: 100.0% neutral of 20 judged" in out
-    assert "Follow-ups (gap and one ask): 100.0% of 20 judged" in out
+    assert "Warm but neutral follow-ups: 100.0% neutral of 24 judged" in out
+    assert "Follow-ups (gap and one ask): 100.0% of 24 judged" in out
     assert "Contested scores: no contested scores yet" in out
     assert "evals spotcheck" in out
     assert len(runner.list_runs()) == 1
