@@ -4,6 +4,8 @@ Dec 1, 2026
 
 ## Overview
 
+**Goal now (10 Dec 2026): the GitHub repo is the showcase.** No hosting, no MCP server and no demo mode. Visitors see the README, screenshots, architecture and eval results, and anyone who wants to try it runs it themselves with their own free keys. Phase 6 changed to match (see below).
+
 We're building a voice mock interviewer that interviews you like a real person: it follows up, pushes back on vague answers, scores you fairly and remembers your weak spots between sessions. It's built in 7 phases, each ending in something that works, so you can stop at any phase and still have a portfolio piece.
 
 **The problem.** Almost everyone gets nervous in interviews, and most people worry more than they practise. Practising with a friend is awkward and rare; most AI practice tools ask a fixed list of questions and grade generously.
@@ -61,36 +63,39 @@ This file is the single source of truth for the plan. At the end of every step, 
 | 0.2 Project skeleton, models.py, provider check | Done; 9 tests pass | 1f61c19 |
 | LangSmith APAC endpoint fix | Done | 9027717 |
 | Move to Phase 1 | Done | 6c953de |
-| 1.1 Session setup and company research | Done; split cache (company / company + role); company check | 8f68987 |
-| 1.1b Source quality: official site, labels (official / reputable / corroborated / unverified), stats and news rules | Done; 93 tests pass | 176f527 |
-| 1.1c Reliability: wrong-company guard, JSON mode, token pacer, short-wait retry, circuit breaker, Nemotron replaces Gemma | Done; 142 tests pass; all calls under 2,500 input tokens | 012185e |
-| 1.1d Planner gets its own Groq model (Qwen); official site searched when found late | Done | fd5686f |
-| 1.2 Question bank (40 questions) and round planner | Done | b43ebce |
-| 1.2a Company context as one cited lead-in sentence; bank question unchanged; India/Indian word forms | Done; 291 tests pass | 15cb64e |
-| 1.2b Bank by role (150 questions), job title mapping, experience and screening rounds from the resume | Done; 897 tests pass | 2b87adb |
-| 1.2c Resume questions: names and numbers must come from the cited line or its job heading | Done; 902 tests pass | 3f2b4eb |
-| 1.3 The interview loop in LangGraph: 17 nodes, triage role, SQLite checkpointer, `interview` CLI with `--continue` | Done; 941 tests pass; live 15-minute run with every call under 700 input tokens | 9914efa |
-| 1.3a A pasted multi-paragraph answer stays one answer (it was split at each line, so the blank lines became empty answers) | Done; 946 tests pass | b52ce27 |
-| 1.3b Fixes from your live run: a lead-in only when its fact shares the question's topic; a follow-up asks exactly one thing | Done; 964 tests pass; live plan kept 1 related lead-in out of 5 questions | 41b3c21 |
-| Close Phase 1, move to Phase 2 | Done; 3 of 5 "Done when" items met, 1 partly, 1 open (see step 1.3) | 41b3c21 |
-| 1.3c The planner picks an exact number of questions (6 in 30 minutes), not a range | Done; 965 tests pass; live 30-minute plan had 6 questions on the first try | 915fada |
-| 1.4 Your own full 6-question round in the terminal, then fixes from it | Skipped (your call, 3 Dec) | 96a789c |
-| 2.1 Sessions in Supabase: 6 tables with RLS, saved after every answer, offline copy plus `sync`, `sessions`, `show`, `delete-my-data` | Done; 983 tests pass plus 1 live test (passed); real 10-minute round saved: 22 turns, 3 question records | 4e02b8a |
-| 2.1a Off-topic follow-ups steer back to the question; missed two-asks line kept as a known gap for Phase 3; CLAUDE.md rule on hosted database changes | Done; 983 tests pass, 1 known gap marked | dd26989 |
-| 2.2 Story bank: pgvector stories table and `match_stories`, extractor with code checks, review, embed, search, dedupe, story suggestions after a session | Done; 1005 tests pass, live test passes; 14 drafts from your resume (4 flagged as copies), none approved yet | 32aa02b |
-| 2.2a You approved 14 stories; the 4 flagged copies (similarity 0.92 to 0.98, no extra bullets) were deleted with your approval, leaving 10. Review now asks before approving a flagged copy | Done; 1008 tests pass | ccf2179 |
-| 2.3 Memory feeds planning: rule-based skill levels from triage, `stories_used` in the session summary, a code-built memory summary (300 words max), no bank repeats from the last 3 sessions, at least 2 picks on weak skills, `memory` command | Done; 1039 tests pass; demo under a throwaway user (deleted after, your rows untouched) | 0a153c0 |
-| 2.3a Fixes from your behavioural test (5e55a0d1): story follow-ups go after your own role, then result, then trade-off; answers end with an empty line and a long answer that stops mid-sentence gets a warning; a story suggestions line always shows, with the reason when there are none; `--practice-test` and `mark-test` (new `sessions.is_test` column, approved); a skip gets "Sure, let's move on."; tests never trace to LangSmith | Done; 1059 tests pass; 5e55a0d1 marked as a test with your approval and your skills rebuilt without it | f0500c8 |
-| 2.3b `mark-test --undo` counts a session as real again. The 2 product sense sessions from 3 Dec were marked as tests, then back to real at your request; 5e55a0d1 stays a test | Done; 1060 tests pass | 0f8762d |
-| Move to Phase 3; Known issues list | Done | fd9f56e |
-| 3.1 Grader after the interview: one call per question, 5 dimensions with a quote and turn id each, quotes checked word for word in code (one retry, then low confidence), no name, resume, brief or lead-in sent. Debrief: summary, top 2 strengths and fixes with quotes, an outline for the weakest answer from one approved story (numbers and names checked), the story suggestions line. Skills now come from grader scores. `grade`, `debrief`, `contest` commands; auto grade at the end of an interview. New `grades` and `contests` tables, `sessions.debrief` and `graded_at` (migration approved) | Done; 1084 tests pass. With your approval 5e55a0d1 counts again and the 2 product sense sessions are practice tests. All 3 graded: 45 of 45 quotes checked, none low confidence | 90a85c5 |
-| LangSmith trace limit: the test suite used 4,864 of the 5,000 free traces in 22 runs on 3 Dec (one fake session id, "sess-1", had 1,650). Tests now lock tracing off four ways and fail if anything tries to reach LangSmith; real CLI runs are still traced. Grading is one `grade_session` trace per session with only the session id as input | Done; 1090 tests pass. Limit resets 1 Jan 2027, 00:00 UTC | aba6f00 |
-| 3.2 part 1 Human calibration kit: 20 answers (9 of yours from all 3 sessions, practice tests included, plus 11 written at set quality levels), `answers.csv` and `answers.md` for judges, a one-page guide, 3 blank score sheets, `calibration build`, `export`, `import` and `status`. New `calibration_answers` (with the hidden key) and `human_scores` tables (migration approved). Steps 3.2 and 3.3 now run locally; LangSmith comes in step 3.4 | Done; 1113 tests pass. Kit built from your sessions; nothing scored yet | e574b0e |
-| 3.3 Eval suite: 40 written triage answers (accuracy per label), 20 vague answers whose follow-up a judge model marks for gap and one ask, an 8-line check of the judge itself, contested scores graded again against your score, a 5-line hand spot check. `evals run`, `runs`, `show`, `compare`, `spotcheck`; runs saved with prompt fingerprints; a drop of more than 5 points blocks a prompt change (CLAUDE.md). New role `eval_judge`. Evals never trace | Done; 1136 tests pass. First real run 20261209-093508: triage 97.5%, follow-ups 90%, judge check 100% (known two-ask gap caught, its expected-failure test removed), no contests yet. Spot check waits for your marks | d4c00d3 |
-| 3.3 fix: the two-ask word check no longer counts a bare "and why" at the end of a follow-up as a second ask | Done; 1142 tests pass. Follow-up eval 20261209-094958 against 093508: 90% to 90%, gap 95% to 100%. fu-19 now right (it had fallen back to the fixed line); fu-03 now wrong, from judge noise (see open issues). Nothing dropped, so not blocked | df70b46 |
-| 4.1 Voice page with timing (old 4.1 and 4.2 together, your call 9 Dec): plain HTML and JS served by FastAPI, one WebSocket, the graph and grader unchanged. Setup form with resume upload, continue by session id, browser speech recognition (en-IN) with live text, Groq Whisper fallback (role `transcriber`), typing fallback when the mic fails, 1.5 s silence (3 s after an unfinished word or under 8 words), I'm done and hold to think, browser voice sentence by sentence, barge-in on your words, debrief on the page, timing per turn with median and 90th percentile. `web` command. The end of a session is one shared `finish_session` for the CLI and the page | Built; 1157 tests pass (9 of them Node tests for the turn rules). A typed run with the real models worked end to end in the app's browser pane (mic blocked there, so it switched to typing by itself). The voice check in Chrome and Edge is yours | 2f7863b |
-| 4.1 fix: longer pauses and a call-style page (your feedback 9 Dec: a 1 second pause ended your turn, the page looked bad). Pauses: 3 s after a finished answer, 5 s after an unfinished word or a short start, 3.5 s when recording for Whisper, any mic sound keeps the turn open, a pause meter shows the quiet. Page: three drawn interviewers with names, roles and matched voices, a call screen (portrait with a speaking ring, captions, your tile with level meter and live text, transcript and plan tabs, question count and clock, a dock of controls), and a debrief with score cards. Typing now opens at once while the voice talks | 1157 tests pass (14 Node tests). Typed run in the app's pane: setup, continue by id, all questions and the ending work; score cards checked with a sample report. Your voice check is still open | 71bb3f4 |
-| 4.1 fix 2: Whisper for every answer, a mic that hears you, mic checks and a warmer interviewer (your feedback 9 Dec: words went missing mid answer, "are you able to hear me" got the question again, the voice felt cold). Every spoken answer is recorded (16 kHz WAV, long silences cut) and sent to Groq Whisper with a short word list (company, role, names from your resume, PM terms); the browser's text is the live preview and the fallback. Whisper is skipped on a near silent recording, and its text is thrown out when it looks invented ("Thank you for watching", too many words for the sound, loops) or shares almost nothing with the browser's text. A note on the page says when an answer used the browser's text and why (silence, limit, error, invented, mismatch), and the timing log counts it. The mic measures the room for 0.7 s and counts quieter sound as speech, so a stalled browser text no longer ends your turn; the level bars scale to it. Mic checks and requests for a moment ("can you hear me", "one second") get a reply ("Yes, I can hear you clearly. Take your time.") and the interview waits: no re-ask, no counter, never graded. Follow-ups open with a short acknowledgement of what you said that never evaluates it; fixed lines are softer and vary; the intro uses the interviewer's name; voices are slower, natural voices first, with a tip to use Edge | 1223 tests pass (20 Node tests). Evals against the 9 Dec morning baseline: triage 97.5 to 95.7 (46 cases, 6 new mic checks all right), follow-ups 90 to 85.0 and 89.5 in two clean runs, judge check 100 on 14 lines (6 new tone lines), new tone score 100 (every follow-up neutral, 95 to 100 open with an acknowledgement). Runs while Groq was rate limited fell back to the small local model and were not counted. Recorder checked in the app's pane; your voice check is still open | fc39848 |
+| 1.1 Session setup and company research | Done; split cache (company / company + role); company check | ca9a69b |
+| 1.1b Source quality: official site, labels (official / reputable / corroborated / unverified), stats and news rules | Done; 93 tests pass | 01a30c3 |
+| 1.1c Reliability: wrong-company guard, JSON mode, token pacer, short-wait retry, circuit breaker, Nemotron replaces Gemma | Done; 142 tests pass; all calls under 2,500 input tokens | 77799d2 |
+| 1.1d Planner gets its own Groq model (Qwen); official site searched when found late | Done | 95bcbf3 |
+| 1.2 Question bank (40 questions) and round planner | Done | 57227e0 |
+| 1.2a Company context as one cited lead-in sentence; bank question unchanged; India/Indian word forms | Done; 291 tests pass | ef5dd81 |
+| 1.2b Bank by role (150 questions), job title mapping, experience and screening rounds from the resume | Done; 897 tests pass | 1870e0e |
+| 1.2c Resume questions: names and numbers must come from the cited line or its job heading | Done; 902 tests pass | 61c457f |
+| 1.3 The interview loop in LangGraph: 17 nodes, triage role, SQLite checkpointer, `interview` CLI with `--continue` | Done; 941 tests pass; live 15-minute run with every call under 700 input tokens | 9d36aaf |
+| 1.3a A pasted multi-paragraph answer stays one answer (it was split at each line, so the blank lines became empty answers) | Done; 946 tests pass | ffb92cd |
+| 1.3b Fixes from your live run: a lead-in only when its fact shares the question's topic; a follow-up asks exactly one thing | Done; 964 tests pass; live plan kept 1 related lead-in out of 5 questions | 7a23ee2 |
+| Close Phase 1, move to Phase 2 | Done; 3 of 5 "Done when" items met, 1 partly, 1 open (see step 1.3) | 7a23ee2 |
+| 1.3c The planner picks an exact number of questions (6 in 30 minutes), not a range | Done; 965 tests pass; live 30-minute plan had 6 questions on the first try | 2535fbe |
+| 1.4 Your own full 6-question round in the terminal, then fixes from it | Skipped (your call, 3 Dec) | 8413ddd |
+| 2.1 Sessions in Supabase: 6 tables with RLS, saved after every answer, offline copy plus `sync`, `sessions`, `show`, `delete-my-data` | Done; 983 tests pass plus 1 live test (passed); real 10-minute round saved: 22 turns, 3 question records | 70305fa |
+| 2.1a Off-topic follow-ups steer back to the question; missed two-asks line kept as a known gap for Phase 3; CLAUDE.md rule on hosted database changes | Done; 983 tests pass, 1 known gap marked | 0de357b |
+| 2.2 Story bank: pgvector stories table and `match_stories`, extractor with code checks, review, embed, search, dedupe, story suggestions after a session | Done; 1005 tests pass, live test passes; 14 drafts from your resume (4 flagged as copies), none approved yet | 4be8109 |
+| 2.2a You approved 14 stories; the 4 flagged copies (similarity 0.92 to 0.98, no extra bullets) were deleted with your approval, leaving 10. Review now asks before approving a flagged copy | Done; 1008 tests pass | 26e159e |
+| 2.3 Memory feeds planning: rule-based skill levels from triage, `stories_used` in the session summary, a code-built memory summary (300 words max), no bank repeats from the last 3 sessions, at least 2 picks on weak skills, `memory` command | Done; 1039 tests pass; demo under a throwaway user (deleted after, your rows untouched) | 7baf063 |
+| 2.3a Fixes from your behavioural test (5e55a0d1): story follow-ups go after your own role, then result, then trade-off; answers end with an empty line and a long answer that stops mid-sentence gets a warning; a story suggestions line always shows, with the reason when there are none; `--practice-test` and `mark-test` (new `sessions.is_test` column, approved); a skip gets "Sure, let's move on."; tests never trace to LangSmith | Done; 1059 tests pass; 5e55a0d1 marked as a test with your approval and your skills rebuilt without it | 876b9a2 |
+| 2.3b `mark-test --undo` counts a session as real again. The 2 product sense sessions from 3 Dec were marked as tests, then back to real at your request; 5e55a0d1 stays a test | Done; 1060 tests pass | 0de99be |
+| Move to Phase 3; Known issues list | Done | e584888 |
+| 3.1 Grader after the interview: one call per question, 5 dimensions with a quote and turn id each, quotes checked word for word in code (one retry, then low confidence), no name, resume, brief or lead-in sent. Debrief: summary, top 2 strengths and fixes with quotes, an outline for the weakest answer from one approved story (numbers and names checked), the story suggestions line. Skills now come from grader scores. `grade`, `debrief`, `contest` commands; auto grade at the end of an interview. New `grades` and `contests` tables, `sessions.debrief` and `graded_at` (migration approved) | Done; 1084 tests pass. With your approval 5e55a0d1 counts again and the 2 product sense sessions are practice tests. All 3 graded: 45 of 45 quotes checked, none low confidence | 9f71e83 |
+| LangSmith trace limit: the test suite used 4,864 of the 5,000 free traces in 22 runs on 3 Dec (one fake session id, "sess-1", had 1,650). Tests now lock tracing off four ways and fail if anything tries to reach LangSmith; real CLI runs are still traced. Grading is one `grade_session` trace per session with only the session id as input | Done; 1090 tests pass. Limit resets 1 Jan 2027, 00:00 UTC | b009d7a |
+| 3.2 part 1 Human calibration kit: 20 answers (9 of yours from all 3 sessions, practice tests included, plus 11 written at set quality levels), `answers.csv` and `answers.md` for judges, a one-page guide, 3 blank score sheets, `calibration build`, `export`, `import` and `status`. New `calibration_answers` (with the hidden key) and `human_scores` tables (migration approved). Steps 3.2 and 3.3 now run locally; LangSmith comes in step 3.4 | Done; 1113 tests pass. Kit built from your sessions; nothing scored yet | 0ec6fdb |
+| 3.3 Eval suite: 40 written triage answers (accuracy per label), 20 vague answers whose follow-up a judge model marks for gap and one ask, an 8-line check of the judge itself, contested scores graded again against your score, a 5-line hand spot check. `evals run`, `runs`, `show`, `compare`, `spotcheck`; runs saved with prompt fingerprints; a drop of more than 5 points blocks a prompt change (CLAUDE.md). New role `eval_judge`. Evals never trace | Done; 1136 tests pass. First real run 20261209-093508: triage 97.5%, follow-ups 90%, judge check 100% (known two-ask gap caught, its expected-failure test removed), no contests yet. Spot check waits for your marks | 9048010 |
+| 3.3 fix: the two-ask word check no longer counts a bare "and why" at the end of a follow-up as a second ask | Done; 1142 tests pass. Follow-up eval 20261209-094958 against 093508: 90% to 90%, gap 95% to 100%. fu-19 now right (it had fallen back to the fixed line); fu-03 now wrong, from judge noise (see open issues). Nothing dropped, so not blocked | 17da266 |
+| 4.1 Voice page with timing (old 4.1 and 4.2 together, your call 9 Dec): plain HTML and JS served by FastAPI, one WebSocket, the graph and grader unchanged. Setup form with resume upload, continue by session id, browser speech recognition (en-IN) with live text, Groq Whisper fallback (role `transcriber`), typing fallback when the mic fails, 1.5 s silence (3 s after an unfinished word or under 8 words), I'm done and hold to think, browser voice sentence by sentence, barge-in on your words, debrief on the page, timing per turn with median and 90th percentile. `web` command. The end of a session is one shared `finish_session` for the CLI and the page | Built; 1157 tests pass (9 of them Node tests for the turn rules). A typed run with the real models worked end to end in the app's browser pane (mic blocked there, so it switched to typing by itself). The voice check in Chrome and Edge is yours | 5038274 |
+| 4.1 fix: longer pauses and a call-style page (your feedback 9 Dec: a 1 second pause ended your turn, the page looked bad). Pauses: 3 s after a finished answer, 5 s after an unfinished word or a short start, 3.5 s when recording for Whisper, any mic sound keeps the turn open, a pause meter shows the quiet. Page: three drawn interviewers with names, roles and matched voices, a call screen (portrait with a speaking ring, captions, your tile with level meter and live text, transcript and plan tabs, question count and clock, a dock of controls), and a debrief with score cards. Typing now opens at once while the voice talks | 1157 tests pass (14 Node tests). Typed run in the app's pane: setup, continue by id, all questions and the ending work; score cards checked with a sample report. Your voice check is still open | a2400ee |
+| 4.1 fix 2: Whisper for every answer, a mic that hears you, mic checks and a warmer interviewer (your feedback 9 Dec: words went missing mid answer, "are you able to hear me" got the question again, the voice felt cold). Every spoken answer is recorded (16 kHz WAV, long silences cut) and sent to Groq Whisper with a short word list (company, role, names from your resume, PM terms); the browser's text is the live preview and the fallback. Whisper is skipped on a near silent recording, and its text is thrown out when it looks invented ("Thank you for watching", too many words for the sound, loops) or shares almost nothing with the browser's text. A note on the page says when an answer used the browser's text and why (silence, limit, error, invented, mismatch), and the timing log counts it. The mic measures the room for 0.7 s and counts quieter sound as speech, so a stalled browser text no longer ends your turn; the level bars scale to it. Mic checks and requests for a moment ("can you hear me", "one second") get a reply ("Yes, I can hear you clearly. Take your time.") and the interview waits: no re-ask, no counter, never graded. Follow-ups open with a short acknowledgement of what you said that never evaluates it; fixed lines are softer and vary; the intro uses the interviewer's name; voices are slower, natural voices first, with a tip to use Edge | 1223 tests pass (20 Node tests). Evals against the 9 Dec morning baseline: triage 97.5 to 95.7 (46 cases, 6 new mic checks all right), follow-ups 90 to 85.0 and 89.5 in two clean runs, judge check 100 on 14 lines (6 new tone lines), new tone score 100 (every follow-up neutral, 95 to 100 open with an acknowledgement). Runs while Groq was rate limited fell back to the small local model and were not counted. Recorder checked in the app's pane; your voice check is still open | fb3a21d |
+| 4.1 fix 3: job post upload (text or file) with one or two questions tied to its lines, one pushback on a complete answer, Standard or Tough | Done; 1239 tests pass. Evals 20261209-163151 to 20261210-044835: triage 89.1% to 95.7%, follow-ups 92.9% (14) to 91.7% (24, 4 new pushback cases), judge and tone 100% | 68db642 |
+| 6.1 Repo safe to go public: history scanned for secrets (none found) and personal details; history rewritten with a made-up candidate and a GitHub noreply author email; backup bundle kept outside the repo | Done; same 38 commits, 1239 tests pass | d9e8dc1 |
+| 6.2 Showcase: 6 screenshots with a made-up candidate (a demo user in Supabase, deleted after), README with diagrams, decisions and eval results, MIT license | Done | this commit |
 
 **Current setup**
 
@@ -275,6 +280,11 @@ From your test sessions. Items marked **3.3 follow-up eval** become cases in ste
 | Standard or Tough on the setup page. Tough allows 3 follow-ups instead of 2, tells the planner to pick the hardest bank questions with no warm-up and adds a real constraint to job post questions | Some days you want a fair round, some days a hard one |
 | The page gets the debrief as data too (`report` in the debrief message, through an `on_graded` hook in `_grade_and_show`) | Score cards need the numbers, not parsed text. The CLI output is unchanged |
 | The follow-up aims at the first missing rubric point only | Sending every missing point invited the model to ask about several at once |
+| The repo is the showcase: no hosting, no MCP server, no demo mode (your call, 10 Dec) | A README with screenshots, diagrams and real eval numbers shows the work; hosting would need logins, a shared free quota and a server that sleeps |
+| History rewritten before going public: real names, employers, numbers, answers, the Supabase ref and a session id replaced in every commit; author email set to the GitHub noreply address | Old commits stay readable on GitHub forever, so fixing only the latest files is not enough |
+| Screenshots use a made-up candidate and a separate demo user id in Supabase, deleted afterwards | Real grading and real stories, with none of your data on show |
+| MIT license | Short and permissive, so anyone can read, run and reuse it; matches FastAPI and LangGraph; nothing here needs copyleft protection |
+| README shows only measured numbers; anything not measured says "not measured yet" | A made-up number in a portfolio is worse than a gap |
 
 ## Tech stack
 
@@ -288,7 +298,6 @@ Everything runs on free tiers; each tool has one clear job.
 | Agent | LangGraph | Runs the session: plan → interview loop → grade → update memory | 1 |
 | Agent | LangSmith | Traces, latency per step, eval datasets, version comparison | 1, 3 |
 | Agent | LangChain (connectors only) | Swap model providers in one line; load resume and job descriptions | 1 |
-| Agent | MCP | Lets Claude Desktop read your progress and weak areas | 6 |
 | Models | Gemini API free tier | Planning the round, grading, debrief | 1, 3 |
 | Models | Groq free tier | Fast live interviewer turns; Whisper transcription | 1, 4 |
 | Models | Ollama (local) | Embeddings; backup interviewer | 2 |
@@ -303,7 +312,6 @@ Everything runs on free tiers; each tool has one clear job.
 | App | Python + FastAPI | Backend API and voice WebSocket | 1 |
 | App | React / Next.js | Frontend | 5 |
 | App | Tavily (free tier) | Company and role research | 1 |
-| App | Vercel | Frontend hosting | 6 |
 | Quality | pytest | Code tests | All |
 
 **Free-tier limits to watch:** LangSmith 5k traces a month (the month runs on the calendar, resetting on the 1st at 00:00 UTC; about 15 traces per interview with grading; tests never trace); Supabase pauses a free project after a week idle; Groq and Gemini have daily request caps (exact numbers show in each console). Phase 0 sets a model fallback order so one provider hitting its limit doesn't stop a session.
@@ -328,7 +336,7 @@ Seven phases, each ending in something that works on its own. Text comes before 
 | 3. Grader and evals | Fair scores with evidence, and proof they're fair | LLM-as-judge, eval datasets, human calibration | Grader agrees with human judges within 1 point on 80% of answers |
 | 4. Voice | Speak your answers, hear the interviewer | Streaming, speech-to-text, text-to-speech, latency budgets | Median first sound under 0.5 s, next question under 2 s |
 | 5. UI | Interview room, debrief and progress dashboard | Frontend with Antigravity, WebSockets | A friend can run a session without your help |
-| 6. MCP and sharing | Login, Claude Desktop access, a public demo | MCP servers, auth, deployment | 3 other people complete a session; case study published |
+| 6. Showcase repo | A public repo with README, screenshots, diagrams, eval results and a license | Cleaning git history, writing for a reader | Repo is safe to make public and the README explains the project in 2 minutes |
 
 **Stopping points.** After phase 3 you already have a strong portfolio piece (text interviewer plus measured evals). Phases 4 to 6 make it a demo people remember.
 
@@ -722,63 +730,25 @@ Use your browser agent to run through each flow end to end and fix what breaks. 
 - Why build the API contract first, and what breaks if the frontend guesses?
 - What did Antigravity's browser agent catch that you would have missed?
 
-## Phase 6 — MCP, logins and sharing
+## Phase 6 — Showcase repo
 
-**Goal:** other people can use it with their own data, Claude Desktop can talk to it, and you have a public demo and case study.
+**Goal:** the GitHub repo is the showcase (your call, 10 Dec 2026). No hosting, no MCP server and no demo mode. The old Phase 6 (MCP server, logins, deploy) is dropped; logins and masking resume text in traces come back only if the app is ever hosted for other people.
 
-### Step 6.1 — MCP server
+### Step 6.1 — Make the repo safe to go public
 
-```text
-Read CLAUDE.md first. Plan before building.
+Scan the full git history for secrets and personal details (resume, transcripts, Supabase ref, LOCAL_USER_ID, real answers in tests), fix the current files, back up and rewrite history, force push to the private repo.
 
-Phase 6, step 1: an MCP server in /mcp-server using the official Python MCP SDK.
-Tools (read-only to start): get_weak_areas, get_recent_sessions, get_debrief(session_id), search_stories(query), suggest_practice_plan(days_until_interview).
-It calls our backend API with my user's token, never the database directly. Write the Claude Desktop config snippet I need to connect it on Windows. Commit and explain what MCP is and how Claude Desktop discovers the tools.
-```
+### Step 6.2 — Screenshots, README and license
 
-### Step 6.2 — Logins and multi-user safety
-
-```text
-Read CLAUDE.md first. Plan before building.
-
-Phase 6, step 2: multiple users.
-1. Supabase Auth (email magic link) in backend and frontend. Every API call checks the user's token; Row Level Security is tested by trying to read another user's session (it must fail).
-2. Per-user daily limits (e.g. 3 sessions a day) so one person can't use up the shared free model quota, with a clear message when reached.
-3. Resume and recordings are private to their owner; "delete my data" removes everything including stored audio.
-4. A short privacy note in the app: what's stored, where, and how to delete it.
-5. Resume text in traces: the planner sends the resume to the model for the experience and screening rounds and for story building (`stories build`), so it shows up in LangSmith traces today. Before anyone else uses the app, hide resume text in traces (mask the inputs of those calls) or turn tracing off for them, and add a test that a planner trace holds no resume text.
-6. Claim my data: rows made before logins carry LOCAL_USER_ID, so the RLS policies (user_id = auth.uid()) would hide them from my new login. Add a one-time "claim my data" step that moves every row from LOCAL_USER_ID to the new login's user id, then add the foreign key from users.user_id to auth.users.
-Tests for cross-user access. Commit and explain.
-```
-
-### Step 6.3 — Deploy and publish
-
-```text
-Read CLAUDE.md first. Plan before building.
-
-Phase 6, step 3: deploy.
-1. Frontend on Vercel. Backend on a free host that supports WebSockets (compare 2-3 options with current free-tier limits and recommend one; tell me what breaks if it sleeps).
-2. Environment variables set on each host, never in code.
-3. A demo mode with a sample resume, so visitors can try it without uploading anything.
-4. A README with: what it is, an architecture diagram, how to run locally, and the eval results from Phase 3.
-Commit and explain the deployment.
-```
-
-Then, with me (not Claude Code): a one-page case study for your portfolio covering the problem, the design choices, the eval numbers, latency numbers and what you'd do next.
+Screenshots with a made-up candidate (setup, live transcript, follow-up, debrief, story bank, evals) in `docs/screenshots/`; a README with what it is, the screenshots, an architecture diagram and the interview flow, the key decisions, eval results, tech stack, how to run it, a demo video placeholder, limitations and what is next; an MIT license.
 
 **Done when**
 
-- [ ] Claude Desktop answers "what should I practise before Friday?" from your real data
-- [ ] A second account cannot see your sessions (tested)
-- [ ] No resume text in LangSmith traces (tested)
-- [ ] 3 other people complete a session on the live site
-- [ ] Case study published on your portfolio
-
-**Ask me after**
-
-- What is MCP, and how is it different from our REST API?
-- How does Row Level Security actually block another user?
-- What happens to the free-tier quotas when 10 people use it on the same day?
+- [x] No secrets or personal details anywhere in the history
+- [x] README, screenshots and license in the repo
+- [ ] You review it and make the repo public yourself
+- [ ] Demo video recorded and linked
+- [ ] Case study on your portfolio
 
 ## Edge cases
 
@@ -834,9 +804,9 @@ The biggest risks are voice delay and free-tier limits; both have a fallback tha
 | Free tier limits change or shrink | Sessions fail mid-interview | Fallback order across 4 providers; Ollama locally as the last resort; \~$10 of OpenRouter credit as an emergency option |
 | Grader can't reach 80% agreement | The eval story weakens | Report the real number and what you changed; disagreement analysis is still a strong interview story |
 | Free models are weaker at tool calling | Planner or triage breaks format | Structured output with retries and safe fallbacks; evals catch regressions |
-| Scope creep (video, more roles, mobile) | Project never finishes | Anything new goes to the "not building" list until Phase 6 is done |
+| Scope creep (video, more roles, mobile) | Project never finishes | Anything new goes to the "not building" list until the showcase is done |
 | Losing motivation mid-way | Another unfinished project | Every phase ends usable; Phase 3 alone is portfolio-ready |
-| Supabase free project pauses | Demo link looks broken to a recruiter | Check before sharing links; demo mode; upgrade only if it's really being used |
+| Supabase free project pauses | Demo link looks broken to a recruiter | No hosted demo; the README and screenshots carry the showcase |
 | Crowded market (other AI interview tools) | "Why does this exist?" | Lead with the differentiators: real pushback, memory, a grader proven against humans |
 
 ## What we're not building
@@ -846,6 +816,7 @@ The biggest risks are voice delay and free-tier limits; both have a fallback tha
 - **No job applications, job search or resume rewriting.** Different product.
 - **No coding interviews** (live coding, system design whiteboards) in this version. PM and behavioural rounds first.
 - **No mobile app.** The web app works in a phone browser; that's enough.
+- **No hosting, MCP server or demo mode** (10 Dec 2026). The repo is the showcase.
 - **No payments or commercial launch.** It's a portfolio project; paid tiers would also change the free-model terms.
 - **No fine-tuning or training our own models.** Prompting, retrieval and evals only.
 - **No interview questions copied from websites.** The question bank is written fresh.
@@ -885,6 +856,4 @@ Tick each one only when you can explain it in two or three sentences without not
 **After Phases 5 and 6**
 
 - [ ] API contracts, and building a frontend against one
-- [ ] MCP: what it is and how Claude Desktop uses your tools
-- [ ] Auth, multi-user safety and protecting a shared free quota
 - [ ] The case study: problem, design choices, results, next steps, told in 2 minutes
