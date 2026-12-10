@@ -3,7 +3,7 @@
 The backend uses the secret key. That key skips Row Level Security, so the
 database cannot protect one user's rows from another here. Every method in
 this file therefore takes a user_id and filters by it: there is no way to
-read or delete without one. Phase 6 adds real logins, where RLS takes over.
+read or delete without one.
 
 The key only ever goes into a request header. It is never printed, logged
 or put in an error message.

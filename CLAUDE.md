@@ -17,8 +17,8 @@ The full plan is in docs/PLAN.md, the single source of truth. Read it for contex
 2. Memory and story bank: Supabase tables with RLS, pgvector, Ollama embeddings, story bank from resume, memory summary feeds the planner
 3. Grader and evals: separate grader with quoted evidence, debrief, contest a score, human calibration set, LangSmith eval suite
 4. Voice: latency measurement, browser speech recognition with Groq Whisper fallback, browser TTS, streaming, barge-in, latency tricks
-5. UI: API contract, Next.js frontend built in Antigravity
-6. MCP, logins and sharing: MCP server for Claude Desktop, Supabase Auth, per-user limits, deployment, demo mode
+5. UI: the five-screen voice page, plain HTML, CSS and JS served by FastAPI (done in step 4.1)
+6. Showcase repo: clean history, README with screenshots, diagrams and eval results, MIT license. Nothing is hosted.
 
 ## Working rules
 

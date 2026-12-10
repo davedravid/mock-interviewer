@@ -4,7 +4,7 @@ Dec 1, 2026
 
 ## Overview
 
-**Goal now (10 Dec 2026): the GitHub repo is the showcase.** No hosting, no MCP server and no demo mode. Visitors see the README, screenshots, architecture and eval results, and anyone who wants to try it runs it themselves with their own free keys. Phase 6 changed to match (see below).
+**Goal now (10 Dec 2026): the GitHub repo is the showcase.** Nothing is hosted. Visitors see the README, screenshots, architecture and eval results, and anyone who wants to try it runs it themselves with their own free keys. Phase 6 changed to match (see below).
 
 We're building a voice mock interviewer that interviews you like a real person: it follows up, pushes back on vague answers, scores you fairly and remembers your weak spots between sessions. It's built in 7 phases, each ending in something that works, so you can stop at any phase and still have a portfolio piece.
 
@@ -48,7 +48,7 @@ Every step runs the same loop, so you build and learn at the same time.
 - If Claude Code gets stuck twice on the same error, stop and bring me the error before it tries a third time.
 - The project's `CLAUDE.md` holds the rules and the current phase; each prompt reminds Claude Code to read it.
 
-**Time.** Roughly 1 to 3 evenings per phase, around 4 to 6 weeks in total at a steady pace. Phases 0 to 3 are the core; 4 to 6 add voice, polish and sharing.
+**Time.** Roughly 1 to 3 evenings per phase, around 4 to 6 weeks in total at a steady pace. Phases 0 to 3 are the core; 4 to 6 add voice, the page and the showcase repo.
 
 ## Progress and decisions
 
@@ -165,7 +165,7 @@ From your test sessions. Items marked **3.3 follow-up eval** become cases in ste
 | Experience and screening questions cite a resume line; names and numbers must be on that line or its job heading | Facts true elsewhere in the resume were being stitched into the wrong story |
 | The resume goes only to the planner model, never to a search; those rounds skip company research | The resume is private and the company facts are not used there |
 | Screening questions get a 2-minute minimum; other rounds 3 | Screening questions are short by nature |
-| Resume text currently shows up in LangSmith traces | Fix before other users (step 6.2): mask those inputs or turn tracing off for them |
+| Resume text currently shows up in LangSmith traces | Fine for one person running it on their own keys; set LANGSMITH_TRACING=false to avoid it |
 | The interviewer says the plan's question word for word, from code | The only way to guarantee the scenario never changes; it also saves a model call per question |
 | Only follow-ups and clarifications come from a model; transitions, nudges, re-asks, redirects and wrap-up are fixed lines | Fixed lines cost nothing and can never praise, grade or hint |
 | Model lines pass a guard (no praise, scores, hints or long lines): one retry, then a fixed neutral line | The model sometimes slips; the candidate must never hear a grade |
@@ -184,8 +184,8 @@ From your test sessions. Items marked **3.3 follow-up eval** become cases in ste
 | The planner must pick exactly `default_count` questions (6 at 30 minutes, 3 at 15); any other count gets one retry, then the bank fallback | Given "5 to 7", Qwen picked 5 every time |
 | Phase 1 closed without a finished 6-question round or a real terminal kill | Your call on 3 Dec: each part was already seen working live or in tests |
 | Sessions live in Supabase in 6 tables: users, resumes, sessions, turns, question_records, skills | Filterable fields are real columns; the plan and setup stay JSON because nothing queries inside them |
-| Every table has user_id and RLS on (own rows only, through auth.uid()) | Ready for Phase 6 logins. The backend secret key skips RLS, so `SupabaseStore` takes a user_id on every read and delete and refuses rows without one |
-| No foreign key from users to Supabase Auth yet | LOCAL_USER_ID is not a real login; Phase 6 adds the link and a "claim my data" step |
+| Every table has user_id and RLS on (own rows only, through auth.uid()) | The backend secret key skips RLS, so `SupabaseStore` takes a user_id on every read and delete and refuses rows without one |
+| No foreign key from users to Supabase Auth yet | LOCAL_USER_ID is not a real login, so there is nothing to link to |
 | Every write is an upsert on the table key (turns: session id + turn id; resumes: user + content hash) | A retry, a resave after each answer or a sync never duplicates rows |
 | The resume gets an id made from the user and a hash of its text | The same resume saved again is the same row, with no read-back needed |
 | The CLI saves after every answer; the first failure gives one warning and stops trying until the final save | A paused free project must never slow the interview down |
@@ -265,7 +265,7 @@ From your test sessions. Items marked **3.3 follow-up eval** become cases in ste
 | End of turn: 3 s of quiet after a finished-sounding answer; 5 s after a trailing word like "and", "because", "um", a comma, or when under 8 words; 3.5 s on sound alone when recording for Whisper. Any mic sound above the room's noise resets the clock, and a pause meter shows it filling. Hold to think stops the clock; I am done ends at once (changed from 1.5 s and 3 s on 9 Dec, your feedback) | Real answers have 2 to 3 second pauses. Waiting longer adds lag to every reply; a model that judges "sounds finished" is the better fix and belongs to step 4.2. The rules are in `static/turn.js` with Node tests |
 | Barge-in triggers on recognised words that are not mostly the interviewer's own words (2 or more words, under 60% overlap), or on 0.4 s of sound when recording | Loudness alone would let the interviewer's own voice from the speakers stop itself. Headphones still work best |
 | Speech recognition fails over to Whisper (network or service errors) and the mic failing fails over to typing, each with a line saying why | A session never stalls on a voice problem |
-| The page answers on 127.0.0.1 only | No logins until Phase 6 |
+| The page answers on 127.0.0.1 only | There are no logins, so the page must not be reachable from other machines |
 | Whisper transcribes every spoken answer; the browser's recognition is only the live preview and the fallback (changed 9 Dec, your call) | The browser misheard names and terms ("Streaming Rooms" for Streamly Rooms, "computers" for competitors) and stalled mid answer. Whisper is far better at Indian English and names. Groq's free limit is generous for one person; when it runs out the browser's text is used and the page says so |
 | Silence guards before and after Whisper: under 0.4 s of sound is never sent, long silences are cut to 0.3 s in the page, and Whisper's text is replaced by the browser's when it holds known invented phrases, more than 5 words a second of sound, a three word loop, or under 20% of the browser's words | Whisper invents text from near silence ("Thank you for watching"). The checks are cheap and the browser's text is always there to fall back on |
 | Whisper's word list is at most 60 words | Whisper reads only about 224 tokens of prompt; a long list is cut and can push it to repeat the list |
@@ -280,7 +280,7 @@ From your test sessions. Items marked **3.3 follow-up eval** become cases in ste
 | Standard or Tough on the setup page. Tough allows 3 follow-ups instead of 2, tells the planner to pick the hardest bank questions with no warm-up and adds a real constraint to job post questions | Some days you want a fair round, some days a hard one |
 | The page gets the debrief as data too (`report` in the debrief message, through an `on_graded` hook in `_grade_and_show`) | Score cards need the numbers, not parsed text. The CLI output is unchanged |
 | The follow-up aims at the first missing rubric point only | Sending every missing point invited the model to ask about several at once |
-| The repo is the showcase: no hosting, no MCP server, no demo mode (your call, 10 Dec) | A README with screenshots, diagrams and real eval numbers shows the work; hosting would need logins, a shared free quota and a server that sleeps |
+| The repo is the showcase and nothing is hosted (your call, 10 Dec) | A README with screenshots, diagrams and real eval numbers shows the work, and anyone can run it on their own free keys |
 | History rewritten before going public: real names, employers, numbers, answers, the Supabase ref and a session id replaced in every commit; author email set to the GitHub noreply address | Old commits stay readable on GitHub forever, so fixing only the latest files is not enough |
 | Screenshots use a made-up candidate and a separate demo user id in Supabase, deleted afterwards | Real grading and real stories, with none of your data on show |
 | MIT license | Short and permissive, so anyone can read, run and reuse it; matches FastAPI and LangGraph; nothing here needs copyleft protection |
@@ -293,7 +293,6 @@ Everything runs on free tiers; each tool has one clear job.
 | Layer | Tool | Job in this project | Phase |
 | --- | --- | --- | --- |
 | Build | Claude Code | Backend, agent, evals, database setup | All |
-| Build | Google Antigravity | Frontend, plus browser testing of the UI | 5 |
 | Build | GitHub | Code history, public portfolio repo | 0 |
 | Agent | LangGraph | Runs the session: plan → interview loop → grade → update memory | 1 |
 | Agent | LangSmith | Traces, latency per step, eval datasets, version comparison | 1, 3 |
@@ -308,9 +307,8 @@ Everything runs on free tiers; each tool has one clear job.
 | Voice | Voice activity detection | Knowing when you've stopped talking | 4 |
 | Data | Supabase Postgres | Users, sessions, answers, scores | 2 |
 | Data | Supabase pgvector | Search over your story bank and question bank | 2 |
-| Data | Supabase Auth + Storage | Logins; recorded answers | 2, 6 |
 | App | Python + FastAPI | Backend API and voice WebSocket | 1 |
-| App | React / Next.js | Frontend | 5 |
+| App | Plain HTML, CSS and JavaScript | The voice page, served by FastAPI | 4 |
 | App | Tavily (free tier) | Company and role research | 1 |
 | Quality | pytest | Code tests | All |
 
@@ -335,10 +333,10 @@ Seven phases, each ending in something that works on its own. Text comes before 
 | 2. Memory and story bank | It remembers you across sessions and suggests better stories | Postgres, pgvector, embeddings, long-term memory | Session 2 targets session 1's weak area without being told |
 | 3. Grader and evals | Fair scores with evidence, and proof they're fair | LLM-as-judge, eval datasets, human calibration | Grader agrees with human judges within 1 point on 80% of answers |
 | 4. Voice | Speak your answers, hear the interviewer | Streaming, speech-to-text, text-to-speech, latency budgets | Median first sound under 0.5 s, next question under 2 s |
-| 5. UI | Interview room, debrief and progress dashboard | Frontend with Antigravity, WebSockets | A friend can run a session without your help |
+| 5. UI | Setup, call, saved and feedback screens | Plain HTML, CSS and JS over one WebSocket | Done inside step 4.1 |
 | 6. Showcase repo | A public repo with README, screenshots, diagrams, eval results and a license | Cleaning git history, writing for a reader | Repo is safe to make public and the README explains the project in 2 minutes |
 
-**Stopping points.** After phase 3 you already have a strong portfolio piece (text interviewer plus measured evals). Phases 4 to 6 make it a demo people remember.
+**Stopping points.** After phase 3 you already have a strong portfolio piece (text interviewer plus measured evals). Phases 4 to 6 add voice, the page and the showcase repo.
 
 ## Phase 0 — Setup
 
@@ -501,7 +499,7 @@ Goal: save every session in Supabase Postgres instead of only local JSON, using 
 
 1. Tables (all with user_id): users; sessions (setup without the resume text, plan, status, start/end times, summary); turns (one row per transcript turn, keyed by session id + turn id); question_records (per question: status, follow-ups used, minutes); resumes (resume text and its parsed bullets, separate so it can be deleted on its own); skills (skill name e.g. "quantifying impact", level 1-5, evidence turn ids, updated at). Stories come in step 2.2, so not yet.
 2. Migrations as SQL files in supabase/migrations, applied with npx supabase (link the project using the database password in .env). The schema must be recreatable from scratch.
-3. Row Level Security ON for every table from day one, with policies based on the logged-in user. Explain in plain language: our backend uses the secret key, which bypasses RLS, so until Phase 6 adds real logins the backend itself must always filter by user_id. Use one fixed local user id for now (from .env).
+3. Row Level Security ON for every table from day one, with policies based on the logged-in user. Explain in plain language: our backend uses the secret key, which bypasses RLS, so with no real logins the backend itself must always filter by user_id. Use one fixed local user id for now (from .env).
 4. Saving: write to Supabase as the interview runs (after each turn) and at the end. Writes must be safe to repeat (upsert by session id + turn id), so a retry or resync never duplicates rows.
 5. Offline: if Supabase is unreachable (e.g. the free project is paused), keep the local JSON transcript, show a clear warning, and add a sync command that uploads unsynced sessions later.
 6. CLI: "sessions" lists my past sessions; "show <session id>" prints one; "delete-my-data" removes everything for my user (with a confirmation prompt).
@@ -553,7 +551,7 @@ Commit and explain what goes into the planner's context and why.
 - What is an embedding, and why does similar meaning give nearby numbers?
 - What does pgvector add to a normal Postgres table?
 - Why load a short memory summary instead of the whole history? (This is context engineering.)
-- What is Row Level Security, and what would go wrong without it once there are other users?
+- What is Row Level Security, and what would go wrong without it if the database held more than one user?
 
 ## Phase 3 — Grader and evals
 
@@ -683,56 +681,13 @@ Compare timings before and after this step and show me the numbers. Commit.
 - What is voice activity detection, and why is "how long a silence ends a turn" a product decision?
 - Where exactly does the time go in one turn? (Read your own timing log.)
 
-## Phase 5 — UI in Antigravity
+## Phase 5 — UI
 
-**Goal:** a real app someone else can use without your help. Claude Code first locks down the backend API; Antigravity then builds the frontend against it and tests it in its browser.
-
-### Step 5.1 — API contract (Claude Code)
-
-```text
-Read CLAUDE.md first. Plan before building.
-
-Phase 5, step 1: prepare the backend for a real frontend.
-1. REST endpoints: create session (setup + resume upload), get plan, get debrief, list sessions, get skills over time, list/edit/approve stories, contest a score, show my memory, delete my data.
-2. The voice WebSocket from Phase 4, documented message by message.
-3. Write docs/API.md describing every endpoint and WebSocket message with examples, so another tool can build the frontend from it.
-4. CORS set up for localhost:3000.
-Commit and explain what an API contract is and why we write it before the frontend.
-```
-
-### Step 5.2 — Frontend (Antigravity)
-
-```text
-Build a Next.js frontend in /frontend for an AI mock interviewer. The backend runs at http://localhost:8000 and is fully described in docs/API.md: read it first and use only those endpoints.
-
-User flows:
-1. Setup: choose company, role, round type and length; upload a resume once (remembered after that); start.
-2. Interview room: the voice interview with a live transcript, an "I'm done" button, a mute/text-mode switch, and a visible timer. Ending early is allowed.
-3. Debrief: scores per answer with the quoted evidence, strengths and fixes, the better-story suggestion, and a "contest this score" action.
-4. Progress: skill levels over time and the history of sessions.
-5. Story bank: review, edit and approve stories.
-
-Empty states for a first-time user, loading states during planning and grading, and clear errors when the backend is unreachable or the mic is blocked.
-
-Use your browser agent to run through each flow end to end and fix what breaks. Then summarise what you built.
-```
-
-**Done when**
-
-- [ ] A friend completes setup → interview → debrief with no help from you
-- [ ] Blocking the microphone shows a clear message and offers text mode
-- [ ] Refreshing the page mid-interview resumes the session
-- [ ] The progress page shows at least 2 sessions
-
-**Ask me after**
-
-- What does Next.js add on top of React?
-- Why build the API contract first, and what breaks if the frontend guesses?
-- What did Antigravity's browser agent catch that you would have missed?
+Done inside step 4.1 instead of as a separate frontend: the voice page is plain HTML, CSS and JavaScript served by FastAPI over one WebSocket, with five screens (setup, lobby, call, saved and feedback). See the progress table for what each fix added.
 
 ## Phase 6 — Showcase repo
 
-**Goal:** the GitHub repo is the showcase (your call, 10 Dec 2026). No hosting, no MCP server and no demo mode. The old Phase 6 (MCP server, logins, deploy) is dropped; logins and masking resume text in traces come back only if the app is ever hosted for other people.
+**Goal:** the GitHub repo is the showcase (your call, 10 Dec 2026). Nothing is hosted.
 
 ### Step 6.1 — Make the repo safe to go public
 
@@ -783,15 +738,13 @@ Each edge case has a planned behaviour and the phase where it's built, so nothin
 | Memory | Duplicate stories | Over 90% similar = merged | 2 |
 | Memory | Embedding model changed | Each row stores its model; re-embed script | 2 |
 | Memory | Supabase free project paused | Local save plus sync later, with a warning | 2 |
-| Memory | User wants their data gone | "Delete my data" removes rows, embeddings and audio | 2, 6 |
+| Memory | User wants their data gone | "Delete my data" removes rows, embeddings and audio | 2 |
 | Voice | Mic blocked or no mic | Clear message; text mode | 4, 5 |
 | Voice | Long thinking pause mid-answer | Silence threshold plus "hold to think" and "I'm done" | 4 |
 | Voice | Talking over the interviewer | Interviewer stops (barge-in) | 4 |
 | Voice | Background noise or poor transcription | Transcript shown live; you can correct before submitting in text mode | 4 |
 | Voice | Indian English accent misheard | Compare browser vs Groq Whisper accuracy on your own recordings; keep the better one | 4 |
 | Voice | Speech service unavailable | Session continues in text | 4 |
-| Multi-user | One user reads another's data | Row Level Security, tested by trying it | 2, 6 |
-| Multi-user | One user burns the shared free quota | Per-user daily session limit | 6 |
 
 ## Risks and fallbacks
 
@@ -805,7 +758,7 @@ The biggest risks are voice delay and free-tier limits; both have a fallback tha
 | Free models are weaker at tool calling | Planner or triage breaks format | Structured output with retries and safe fallbacks; evals catch regressions |
 | Scope creep (video, more roles, mobile) | Project never finishes | Anything new goes to the "not building" list until the showcase is done |
 | Losing motivation mid-way | Another unfinished project | Every phase ends usable; Phase 3 alone is portfolio-ready |
-| Supabase free project pauses | Demo link looks broken to a recruiter | No hosted demo; the README and screenshots carry the showcase |
+| Supabase free project pauses | Sessions cannot save | A local copy is always written and `sync` uploads it later |
 | Crowded market (other AI interview tools) | "Why does this exist?" | Lead with the differentiators: real pushback, memory, a grader proven against humans |
 
 ## What we're not building
@@ -815,7 +768,7 @@ The biggest risks are voice delay and free-tier limits; both have a fallback tha
 - **No job applications, job search or resume rewriting.** Different product.
 - **No coding interviews** (live coding, system design whiteboards) in this version. PM and behavioural rounds first.
 - **No mobile app.** The web app works in a phone browser; that's enough.
-- **No hosting, MCP server or demo mode** (10 Dec 2026). The repo is the showcase.
+- **No hosting** (10 Dec 2026). The repo is the showcase.
 - **No payments or commercial launch.** It's a portfolio project; paid tiers would also change the free-model terms.
 - **No fine-tuning or training our own models.** Prompting, retrieval and evals only.
 - **No interview questions copied from websites.** The question bank is written fresh.
@@ -852,7 +805,6 @@ Tick each one only when you can explain it in two or three sentences without not
 - [ ] Streaming, time-to-first-token, and why it changes how fast things feel
 - [ ] Voice activity detection and barge-in as product decisions
 
-**After Phases 5 and 6**
+**After Phase 6**
 
-- [ ] API contracts, and building a frontend against one
 - [ ] The case study: problem, design choices, results, next steps, told in 2 minutes

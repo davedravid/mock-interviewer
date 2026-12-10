@@ -4,12 +4,12 @@
 -- logged-in user touch only their own rows (user_id = auth.uid()); a visitor
 -- with no login gets nothing.
 --
--- The backend uses the secret key, which skips RLS. Until Phase 6 adds real
+-- The backend uses the secret key, which skips RLS. There are no real
 -- logins the backend must filter every query by user_id itself (it does, in
 -- backend/app/storage/supabase_store.py), using LOCAL_USER_ID from .env.
 --
 -- user_id has no foreign key to auth.users yet: the local id is not a real
--- login. Phase 6 adds that link plus a one-time "claim my data" step.
+-- login.
 
 -- users: one row per person.
 create table public.users (

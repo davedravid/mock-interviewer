@@ -157,9 +157,9 @@ uv run pytest
 
 ## Known limitations
 
-- **One user only.** There are no logins yet. Every row carries `LOCAL_USER_ID`, and row level security is ready for real logins later.
+- **One user per setup.** Every row carries the `LOCAL_USER_ID` from your `.env`, and row level security is on for every table.
 - **Free tiers run out.** Gemini, OpenRouter and Groq each have daily limits. When they are used up, calls fall back to slower or weaker models, and long jobs like story building can fall all the way to the local model.
-- **Resume text reaches LangSmith traces** when tracing is on. That is fine for one user. It must be masked before anyone else uses the app.
+- **Resume text reaches LangSmith traces** when tracing is on. Set `LANGSMITH_TRACING=false` if you do not want that.
 - **Voice is tested lightly.** Speech recognition, pauses and barge-in have been tried on one machine. Most testing was typed.
 - **Product manager rounds only.** The question bank covers PM roles. Other roles need new bank files.
 - **Known bugs** seen in the screenshots above:
