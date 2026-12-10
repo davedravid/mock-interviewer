@@ -4,8 +4,6 @@ A voice mock interviewer for product manager interviews. It plans a round from y
 
 Everything runs on free model tiers. There is no hosted version: this repo is the showcase, and you can run it yourself.
 
-> **Demo video:** coming soon.
-
 ## A session, start to finish
 
 All screenshots use a made-up candidate, Priya Menon, with a made-up resume and job post. No real person's data is shown.

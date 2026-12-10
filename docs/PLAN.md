@@ -740,14 +740,13 @@ Scan the full git history for secrets and personal details (resume, transcripts,
 
 ### Step 6.2 — Screenshots, README and license
 
-Screenshots with a made-up candidate (setup, live transcript, follow-up, debrief, story bank, evals) in `docs/screenshots/`; a README with what it is, the screenshots, an architecture diagram and the interview flow, the key decisions, eval results, tech stack, how to run it, a demo video placeholder, limitations and what is next; an MIT license.
+Screenshots with a made-up candidate (setup, live transcript, follow-up, debrief, story bank, evals) in `docs/screenshots/`; a README with what it is, the screenshots, an architecture diagram and the interview flow, the key decisions, eval results, tech stack, how to run it, limitations and what is next; an MIT license.
 
 **Done when**
 
 - [x] No secrets or personal details anywhere in the history
 - [x] README, screenshots and license in the repo
 - [ ] You review it and make the repo public yourself
-- [ ] Demo video recorded and linked
 - [ ] Case study on your portfolio
 
 ## Edge cases
